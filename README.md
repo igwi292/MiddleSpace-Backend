@@ -56,5 +56,5 @@ backend/
 
 ## 🔗 관련 레포지토리
 
-- [Frontend](https://github.com/karl21-02/bokbukjeongundaesa-frontend) - Next.js 웹
-- [Mobile](https://github.com/karl21-02/bokbukjeongundaesa-mobile) - Flutter 앱
+- [Frontend](https://github.com/karl21-02/bokbukjeongundaesa-frontend) - 사용자용 앱 (Flutter Web)
+- [Mobile](https://github.com/karl21-02/bokbukjeongundaesa-mobile) - 관리자용 앱 (Flutter)
