@@ -1,6 +1,6 @@
-# 🖥️ 복북정운대사 - Backend
+# 🖥️ 복붙전권대사 - Backend
 
-> 복북정운대사 프로젝트의 백엔드 API 서버
+> 복붙전권대사 프로젝트의 백엔드 API 서버
 
 ![Django](https://img.shields.io/badge/Django-092E20?style=flat-square&logo=django&logoColor=white)
 ![Django REST Framework](https://img.shields.io/badge/DRF-ff1709?style=flat-square&logo=django&logoColor=white)
