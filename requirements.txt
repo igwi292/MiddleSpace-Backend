@@ -1,6 +1,7 @@
 asgiref==3.11.1
 Django==5.2.13
 django-cors-headers==4.9.0
+django-environ==0.13.0
 djangorestframework==3.17.1
 sqlparse==0.5.5
 typing_extensions==4.15.0
