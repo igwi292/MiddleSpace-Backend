@@ -145,7 +145,12 @@ CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS', default=['http://localho
 REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.AllowAny',
-    ]
+    ],
+    # 스로틀 — 뷰 단위로 throttle_scope를 지정하면 해당 비율 적용.
+    # 운영 환경에서는 LocMemCache(프로세스 단위) 대신 Redis 등 공유 캐시 권장.
+    'DEFAULT_THROTTLE_RATES': {
+        'memory_create': '30/minute',
+    },
 }
 
 # Custom User Model

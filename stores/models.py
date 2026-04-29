@@ -64,6 +64,28 @@ class Store(TimeStampedModel):
     require_approval = models.BooleanField(default=True, verbose_name='승인 필요')  # True면 기록 등록 시 승인 필요
     is_active = models.BooleanField(default=True, verbose_name='활성')
 
+    # === GPS / 그리드 메타 (WebXR 클라이언트에 전달) ===
+    # 매장 중심 — 좌표가 있으면 m_per_deg_*가 save()에서 자동 채워짐
+    center_lat = models.FloatField(null=True, blank=True, verbose_name='중심 위도')
+    center_lng = models.FloatField(null=True, blank=True, verbose_name='중심 경도')
+
+    # 메모 작성 가능 범위 (이 안에서만 좌표 허용)
+    bbox_min_lat = models.FloatField(null=True, blank=True, verbose_name='bbox 최소 위도')
+    bbox_max_lat = models.FloatField(null=True, blank=True, verbose_name='bbox 최대 위도')
+    bbox_min_lng = models.FloatField(null=True, blank=True, verbose_name='bbox 최소 경도')
+    bbox_max_lng = models.FloatField(null=True, blank=True, verbose_name='bbox 최대 경도')
+
+    # 그리드 (0,0) 기준점 — 미입력 시 save()에서 bbox.min으로 자동 설정
+    grid_origin_lat = models.FloatField(null=True, blank=True, verbose_name='그리드 원점 위도')
+    grid_origin_lng = models.FloatField(null=True, blank=True, verbose_name='그리드 원점 경도')
+
+    # 셀 한 변 (m). 10m이 기본값.
+    grid_cell_size_m = models.PositiveSmallIntegerField(default=10, verbose_name='셀 크기(m)')
+
+    # WGS84 1도당 미터 — center_lat 기준으로 save()에서 자동 채움
+    m_per_deg_lat = models.FloatField(null=True, blank=True, verbose_name='1도당 미터(위)')
+    m_per_deg_lng = models.FloatField(null=True, blank=True, verbose_name='1도당 미터(경)')
+
     class Meta:
         verbose_name = '매장'
         verbose_name_plural = '매장'
@@ -74,6 +96,38 @@ class Store(TimeStampedModel):
 
     def __str__(self):
         return self.name
+
+    def save(self, *args, **kwargs):
+        """
+        center_lat 입력 시 m_per_deg_*를 WGS84 근사식으로 자동 채움.
+        grid_origin이 비어있고 bbox가 있으면 bbox.min으로 자동 설정.
+        수동 오버라이드 가능: 해당 필드를 명시적으로 채워서 save하면 그 값 유지.
+        """
+        if self.center_lat is not None and self.m_per_deg_lat is None:
+            from common.grid import meters_per_deg
+            m_lat, m_lng = meters_per_deg(self.center_lat)
+            self.m_per_deg_lat = m_lat
+            self.m_per_deg_lng = m_lng
+
+        if self.grid_origin_lat is None and self.bbox_min_lat is not None:
+            self.grid_origin_lat = self.bbox_min_lat
+        if self.grid_origin_lng is None and self.bbox_min_lng is not None:
+            self.grid_origin_lng = self.bbox_min_lng
+
+        super().save(*args, **kwargs)
+
+    @property
+    def has_grid(self) -> bool:
+        """이 매장이 GPS 메모를 받을 수 있는지 (필수 메타가 모두 설정됐는지)."""
+        return all(
+            v is not None
+            for v in (
+                self.grid_origin_lat,
+                self.grid_origin_lng,
+                self.m_per_deg_lat,
+                self.m_per_deg_lng,
+            )
+        )
 
 
 class DisplaySpace(TimeStampedModel):

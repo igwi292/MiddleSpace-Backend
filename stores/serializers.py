@@ -1,0 +1,56 @@
+"""
+stores.serializers
+──────────────────
+공개 API 시리얼라이저.
+
+응답 키 컨벤션:
+- snake_case (백엔드 ↔ 클라이언트 계약 일관성)
+- status는 대문자 (ACTIVE/INACTIVE) — 내부 모델은 소문자 유지
+- place_id는 uuid 문자열 (정수 PK 노출 방지, 결정사항 #1)
+- grid/bbox/center가 비어있으면 null 반환 → 클라이언트가 GPS 모드 비활성 처리
+"""
+
+from rest_framework import serializers
+
+from stores.models import Store
+
+
+class PublicPlaceSerializer(serializers.ModelSerializer):
+    place_id = serializers.UUIDField(source='uuid', read_only=True)
+    status = serializers.SerializerMethodField()
+    center = serializers.SerializerMethodField()
+    bbox = serializers.SerializerMethodField()
+    grid = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Store
+        fields = ['place_id', 'slug', 'name', 'status', 'center', 'bbox', 'grid']
+
+    def get_status(self, obj: Store) -> str:
+        return 'ACTIVE' if obj.is_active else 'INACTIVE'
+
+    def get_center(self, obj: Store):
+        if obj.center_lat is None or obj.center_lng is None:
+            return None
+        return {'lat': obj.center_lat, 'lng': obj.center_lng}
+
+    def get_bbox(self, obj: Store):
+        if obj.bbox_min_lat is None:
+            return None
+        return {
+            'min_lat': obj.bbox_min_lat,
+            'max_lat': obj.bbox_max_lat,
+            'min_lng': obj.bbox_min_lng,
+            'max_lng': obj.bbox_max_lng,
+        }
+
+    def get_grid(self, obj: Store):
+        if not obj.has_grid:
+            return None
+        return {
+            'origin_lat': obj.grid_origin_lat,
+            'origin_lng': obj.grid_origin_lng,
+            'cell_size_m': obj.grid_cell_size_m,
+            'm_per_deg_lat': obj.m_per_deg_lat,
+            'm_per_deg_lng': obj.m_per_deg_lng,
+        }

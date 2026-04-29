@@ -20,12 +20,47 @@ class DisplaySpaceInline(admin.TabularInline):
 @admin.register(Store)
 class StoreAdmin(admin.ModelAdmin):
     """매장 어드민. slug는 name 기반 자동 생성."""
-    list_display = ('name', 'slug', 'owner', 'theme', 'require_approval', 'is_active', 'created_at')
+    list_display = (
+        'name', 'slug', 'owner', 'theme', 'require_approval',
+        'has_grid', 'is_active', 'created_at',
+    )
     list_filter = ('is_active', 'theme', 'require_approval')
     search_fields = ('name', 'slug', 'owner__email')
-    readonly_fields = ('uuid', 'created_at', 'updated_at')
-    prepopulated_fields = {'slug': ('name',)}  # name 입력 시 slug 자동 생성
+    readonly_fields = (
+        'uuid', 'm_per_deg_lat', 'm_per_deg_lng', 'created_at', 'updated_at',
+    )
+    prepopulated_fields = {'slug': ('name',)}
     inlines = [DisplaySpaceInline]
+
+    fieldsets = (
+        (None, {
+            'fields': ('uuid', 'owner', 'name', 'slug', 'description', 'location'),
+        }),
+        ('이미지', {
+            'fields': ('representative_image', 'fallback_image'),
+        }),
+        ('설정', {
+            'fields': ('theme', 'require_approval', 'is_active'),
+        }),
+        ('GPS / 그리드', {
+            'fields': (
+                'center_lat', 'center_lng',
+                'bbox_min_lat', 'bbox_max_lat', 'bbox_min_lng', 'bbox_max_lng',
+                'grid_origin_lat', 'grid_origin_lng',
+                'grid_cell_size_m',
+                'm_per_deg_lat', 'm_per_deg_lng',
+            ),
+            'description': 'center_lat 입력 시 m_per_deg_*가 자동 계산됩니다. '
+                           'grid_origin이 비어있으면 bbox.min으로 자동 설정.',
+        }),
+        ('날짜', {
+            'fields': ('created_at', 'updated_at'),
+        }),
+    )
+
+    @admin.display(boolean=True, description='grid 설정')
+    def has_grid(self, obj):
+        return obj.has_grid
 
 
 @admin.register(DisplaySpace)

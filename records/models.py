@@ -32,6 +32,12 @@ class Record(TimeStampedModel):
         REJECTED = 'rejected', '거절'    # 사장님이 거절
         HIDDEN = 'hidden', '숨김'        # 일시 숨김
 
+    class StickerType(models.TextChoices):
+        NONE = 'NONE', '없음'
+        HEART = 'HEART', '하트'
+        STAR = 'STAR', '별'
+        THUMBS_UP = 'THUMBS_UP', '좋아요'
+
     # === 식별 ===
     uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
 
@@ -75,10 +81,25 @@ class Record(TimeStampedModel):
     is_deleted = models.BooleanField(default=False, verbose_name='삭제 여부')
     deleted_at = models.DateTimeField(null=True, blank=True, verbose_name='삭제 일시')
 
-    # === 3D 위치 (프론트 렌더링용) ===
+    # === 3D 위치 (프론트 렌더링용 — 비-GPS 사용처 보존) ===
     position_x = models.FloatField(default=0.0, verbose_name='X 좌표')
     position_y = models.FloatField(default=0.0, verbose_name='Y 좌표')
     position_z = models.FloatField(default=0.0, verbose_name='Z 좌표')
+
+    # === GPS / 그리드 (WebXR 메모 전용) ===
+    latitude = models.FloatField(null=True, blank=True, verbose_name='위도')
+    longitude = models.FloatField(null=True, blank=True, verbose_name='경도')
+    grid_x = models.IntegerField(null=True, blank=True, verbose_name='그리드 X')
+    grid_y = models.IntegerField(null=True, blank=True, verbose_name='그리드 Y')
+
+    # === 스티커 ===
+    sticker_type = models.CharField(
+        max_length=20,
+        choices=StickerType.choices,
+        default=StickerType.NONE,
+        blank=True,
+        verbose_name='스티커',
+    )
 
     # === 스타일 (프론트 커스텀 렌더링 데이터) ===
     style_data = models.JSONField(default=dict, blank=True, verbose_name='스타일 데이터')
@@ -104,6 +125,14 @@ class Record(TimeStampedModel):
                 fields=['store', '-created_at'],
                 name='idx_record_store_recent',      # 최근 기록 정렬
             ),
+            models.Index(
+                fields=['store', 'grid_x', 'grid_y'],
+                name='idx_record_store_grid',        # 셀 단위 조회 핫 패스
+            ),
+            models.Index(
+                fields=['store', 'latitude', 'longitude'],
+                name='idx_record_store_geo',         # 반경 조회 폴백
+            ),
         ]
 
     def __str__(self):
@@ -114,10 +143,74 @@ class Record(TimeStampedModel):
         신규 생성(adding) 시 매장의 require_approval 설정에 따라 status 자동 결정.
         - require_approval=True → pending (승인 대기)
         - require_approval=False → approved (즉시 노출)
+
+        latitude/longitude가 있으면 매장 grid 메타로 grid_x/y 자동 산출.
+        매장에 grid 메타가 없으면 lat/lng만 저장하고 grid_x/y는 NULL.
         """
         if self._state.adding:
             if self.store.require_approval:
                 self.status = self.Status.PENDING
             else:
                 self.status = self.Status.APPROVED
+
+        # GPS 좌표 → 셀 자동 매핑
+        if (
+            self.latitude is not None
+            and self.longitude is not None
+            and self.grid_x is None
+            and self.store.has_grid
+        ):
+            from common.grid import to_cell
+            gx, gy = to_cell(self.store, self.latitude, self.longitude)
+            self.grid_x = gx
+            self.grid_y = gy
+
+        super().save(*args, **kwargs)
+
+
+# ─────────────────────────────────────────────────
+# RecordImage — 메모 1개에 N장 첨부 가능
+# ─────────────────────────────────────────────────
+
+
+class RecordImage(TimeStampedModel):
+    """
+    기록에 첨부되는 이미지.
+    upload_to는 일자 기반 경로. object_key는 추후 S3 전환 대비 (현재는 image.name과 동일하게 저장).
+    """
+
+    record = models.ForeignKey(
+        'Record',
+        on_delete=models.CASCADE,
+        related_name='images',
+        verbose_name='기록',
+    )
+    image = models.ImageField(
+        upload_to='records/images/%Y/%m/',
+        verbose_name='이미지',
+    )
+    object_key = models.CharField(
+        max_length=255,
+        blank=True,
+        verbose_name='오브젝트 키',  # S3 전환 대비
+    )
+    width = models.PositiveSmallIntegerField(null=True, blank=True, verbose_name='폭')
+    height = models.PositiveSmallIntegerField(null=True, blank=True, verbose_name='높이')
+    sort_order = models.PositiveSmallIntegerField(default=0, verbose_name='정렬 순서')
+
+    class Meta:
+        verbose_name = '기록 이미지'
+        verbose_name_plural = '기록 이미지'
+        ordering = ['sort_order', 'created_at']
+        indexes = [
+            models.Index(fields=['record', 'sort_order'], name='idx_recimg_record_order'),
+        ]
+
+    def __str__(self):
+        return f'image#{self.pk} of record#{self.record_id}'
+
+    def save(self, *args, **kwargs):
+        """object_key가 비어있으면 image.name으로 채움 (S3 전환 시 별도 키 사용 가능)."""
+        if not self.object_key and self.image:
+            self.object_key = self.image.name
         super().save(*args, **kwargs)
