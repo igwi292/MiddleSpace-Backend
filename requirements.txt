@@ -5,3 +5,5 @@ django-environ==0.13.0
 djangorestframework==3.17.1
 sqlparse==0.5.5
 typing_extensions==4.15.0
+Pillow==11.2.1
+mysqlclient==2.2.7

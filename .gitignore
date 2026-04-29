@@ -12,6 +12,7 @@ venv/
 *.log
 local_settings.py
 db.sqlite3
+db.sqlite3-journal
 media/
 
 # IDE
@@ -19,10 +20,26 @@ media/
 .vscode/
 *.swp
 *.swo
+*.pyc
 
 # Environment
 .env
 .env.local
+.env.*.local
 
 # Static files
 staticfiles/
+static/
+
+# Docker
+mysql_data/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Coverage / Test
+htmlcov/
+.coverage
+.pytest_cache/
+.mypy_cache/
