@@ -14,10 +14,17 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+from django.conf import settings
+from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/v1/public/', include('backend.api_public_urls')),
+    path('api/v1/owner/', include('backend.api_owner_urls')),
 ]
+
+# DEBUG 모드에서는 업로드된 미디어 파일을 Django가 직접 서빙 (프로덕션은 nginx/CDN)
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

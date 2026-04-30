@@ -1,11 +1,17 @@
 """
 records.views
 ─────────────
-공개 메모 조회 + 작성 뷰.
+공개 메모 조회 / 작성 / 이미지 업로드 뷰.
 """
 
+import os
+import uuid as uuid_lib
+
+from django.core.files.storage import default_storage
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from PIL import Image
 from rest_framework import status as http_status
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -16,6 +22,7 @@ from records.models import Record, RecordImage
 from records.serializers import (
     PublicMemoryCreateSerializer,
     PublicMemorySerializer,
+    PublicUploadInputSerializer,
 )
 from stores.models import Store
 
@@ -151,3 +158,66 @@ class PublicMemoryListView(APIView):
             record, context={'request': request},
         )
         return Response(response_serializer.data, status=http_status.HTTP_201_CREATED)
+
+
+# ─────────────────────────────────────────────────
+# POST /api/v1/public/uploads — 1-step multipart
+# ─────────────────────────────────────────────────
+
+
+class PublicUploadCreateView(APIView):
+    """
+    POST /api/v1/public/uploads
+    Content-Type: multipart/form-data
+    Body field: file
+
+    응답:
+    {
+      "object_key": "uploads/2026/04/<uuid>.jpg",
+      "url": "http://host/media/uploads/2026/04/<uuid>.jpg",
+      "width": 1024,
+      "height": 768
+    }
+
+    클라이언트는 받은 object_key를 메모 작성 POST의 image_keys에 포함해 전송.
+    PR7에서 S3 + presigned URL로 전환할 때 응답에 upload_url/method/headers를
+    추가하면 클라이언트는 PUT 한 번 더 하는 형태로 자연 확장 가능.
+    """
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'public_upload'
+
+    def post(self, request):
+        serializer = PublicUploadInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        upload = serializer.validated_data['file']
+
+        # 저장 경로: uploads/<YYYY>/<MM>/<32hex>.<ext>
+        ext = os.path.splitext(upload.name)[1].lower()
+        now = timezone.now()
+        relative_key = (
+            f'uploads/{now.year}/{now.month:02d}/{uuid_lib.uuid4().hex}{ext}'
+        )
+
+        # 디스크 저장 (default_storage = local FileSystemStorage)
+        saved_key = default_storage.save(relative_key, upload)
+
+        # 이미지 dimension 추출
+        upload.seek(0)
+        with Image.open(upload) as img:
+            width, height = img.size
+
+        # 절대 URL 빌드
+        url = default_storage.url(saved_key)
+        if not url.startswith(('http://', 'https://')):
+            url = request.build_absolute_uri(url)
+
+        return Response(
+            {
+                'object_key': saved_key,
+                'url': url,
+                'width': width,
+                'height': height,
+            },
+            status=http_status.HTTP_201_CREATED,
+        )

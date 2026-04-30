@@ -10,16 +10,18 @@ backend.api_public_urls
 
 from django.urls import path
 
-from records.views import PublicMemoryListView
+from records.views import PublicMemoryListView, PublicUploadCreateView
 from stores.views import PublicPlaceDetail
 
 urlpatterns = [
     # GET /api/v1/public/places/{slug}
     path('places/<slug:slug>', PublicPlaceDetail.as_view(), name='public-place-detail'),
-    # GET /api/v1/public/places/{slug}/memories
+    # GET / POST /api/v1/public/places/{slug}/memories
     path(
         'places/<slug:slug>/memories',
         PublicMemoryListView.as_view(),
         name='public-memory-list',
     ),
+    # POST /api/v1/public/uploads
+    path('uploads', PublicUploadCreateView.as_view(), name='public-upload'),
 ]

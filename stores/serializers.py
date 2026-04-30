@@ -15,6 +15,29 @@ from rest_framework import serializers
 from stores.models import Store
 
 
+# ─────────────────────────────────────────────────
+# Owner — 본인 매장 목록 시리얼라이저
+# ─────────────────────────────────────────────────
+
+
+class OwnerStoreSerializer(serializers.ModelSerializer):
+    """사장님 매장 목록용. pending 메모 개수 포함."""
+    place_id = serializers.UUIDField(source='uuid', read_only=True)
+    pending_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Store
+        fields = [
+            'place_id', 'slug', 'name', 'is_active',
+            'theme', 'require_approval',
+            'pending_count', 'created_at',
+        ]
+
+    def get_pending_count(self, obj: Store) -> int:
+        # Record.objects는 is_deleted=False 자동 적용
+        return obj.records(manager='objects').filter(status='pending').count()
+
+
 class PublicPlaceSerializer(serializers.ModelSerializer):
     place_id = serializers.UUIDField(source='uuid', read_only=True)
     status = serializers.SerializerMethodField()

@@ -185,3 +185,61 @@ class PublicPlaceDetailAPITests(APITestCase):
             set(data.keys()),
             {'place_id', 'slug', 'name', 'status', 'center', 'bbox', 'grid'},
         )
+
+
+# ─────────────────────────────────────────────────
+# GET /api/v1/owner/stores
+# ─────────────────────────────────────────────────
+
+
+class OwnerStoreListAPITests(APITestCase):
+    URL = reverse('owner-store-list')
+
+    def setUp(self):
+        self.owner_a = make_owner(email='a@example.com')
+        self.owner_b = make_owner(email='b@example.com')
+        self.store_a = Store.objects.create(
+            owner=self.owner_a, name='A 매장', slug='a-store',
+        )
+        self.store_b = Store.objects.create(
+            owner=self.owner_b, name='B 매장', slug='b-store',
+        )
+
+    def _auth_as(self, user):
+        login = self.client.post(reverse('owner-auth-login'), {
+            'email': user.email, 'password': 'pw',
+        }, format='json').json()
+        return f'Bearer {login["access"]}'
+
+    def test_returns_only_my_stores(self):
+        res = self.client.get(
+            self.URL,
+            HTTP_AUTHORIZATION=self._auth_as(self.owner_a),
+        )
+        self.assertEqual(res.status_code, 200)
+        slugs = [s['slug'] for s in res.json()]
+        self.assertEqual(slugs, ['a-store'])
+
+    def test_no_token_returns_401(self):
+        res = self.client.get(self.URL)
+        self.assertEqual(res.status_code, 401)
+
+    def test_response_includes_pending_count(self):
+        # owner_a 매장에 pending/approved 메모 추가
+        from records.models import Record
+        Record.objects.create(
+            store=self.store_a, content='pending', latitude=None, longitude=None,
+        )
+        # status를 강제로 pending으로 (require_approval=True 기본값이므로 자동 pending)
+        res = self.client.get(self.URL, HTTP_AUTHORIZATION=self._auth_as(self.owner_a))
+        data = res.json()[0]
+        self.assertEqual(data['pending_count'], 1)
+
+    def test_response_keys(self):
+        res = self.client.get(self.URL, HTTP_AUTHORIZATION=self._auth_as(self.owner_a))
+        item = res.json()[0]
+        self.assertEqual(
+            set(item.keys()),
+            {'place_id', 'slug', 'name', 'is_active',
+             'theme', 'require_approval', 'pending_count', 'created_at'},
+        )
