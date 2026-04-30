@@ -10,6 +10,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.utils.text import slugify
 
 from common.models import TimeStampedModel
 
@@ -43,6 +44,7 @@ class Store(TimeStampedModel):
 
     # === 기본 정보 ===
     name = models.CharField(max_length=100, verbose_name='매장명')
+    business_number = models.CharField(max_length=20, blank=True, verbose_name='사업자번호')
     description = models.TextField(blank=True, verbose_name='설명')
     location = models.CharField(max_length=200, blank=True, verbose_name='위치')
 
@@ -71,6 +73,13 @@ class Store(TimeStampedModel):
             models.Index(fields=['owner'], name='idx_store_owner'),                      # 사장님별 매장 조회
             models.Index(fields=['is_active', 'created_at'], name='idx_store_active_created'),  # 활성 매장 목록
         ]
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            uuid_prefix = str(self.uuid).replace('-', '')[:8]
+            name_slug = slugify(self.name, allow_unicode=True)[:40]
+            self.slug = f"{name_slug}-{uuid_prefix}" if name_slug else uuid_prefix
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.name
