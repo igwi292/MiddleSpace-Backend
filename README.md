@@ -129,3 +129,112 @@ Store (1) ──── (N) DisplaySpace
 
 - [Frontend](https://github.com/karl21-02/bokbukjeongundaesa-frontend) - 사용자용 앱 (Flutter Web)
 - [Mobile](https://github.com/karl21-02/bokbukjeongundaesa-mobile) - 관리자용 앱 (Flutter)
+
+---
+
+## WebXR / AR 마커 메모 — 현재 구현 상황
+
+매장 내부에 부착된 이미지 마커를 origin으로 잡고, 그 origin 기준 미터 좌표로 메모를
+공간에 박는 흐름이 백엔드에 구현되어 있다. 손님 측은 익명, 사장님은 JWT.
+
+### 모델 변경
+
+**Store (`stores/models.py`)** — AR 마커 관련 필드 추가:
+- `marker_image` (ImageField) — 매장에 부착할 마커 이미지
+- `marker_targets` (FileField) — MindAR용 사전 컴파일된 `.mind` 파일 (옵션, WebXR Image Tracking을 쓰면 불필요)
+- `marker_real_size_m` (FloatField, default 0.1) — 마커 실측 가로 길이 (미터). WebXR `widthInMeters`와 좌표 스케일 변환에 사용.
+
+**Record (`records/models.py`)** — AR anchor 좌표 추가:
+- `anchor_x`, `anchor_y`, `anchor_z` (FloatField, nullable) — 매장 마커 origin 기준 미터.
+- 기존 `latitude/longitude/grid_x/y` (GPS)와 독립. **둘 중 하나만 있어도 메모 표시 가능.**
+
+마이그레이션: `stores/0003_*`, `records/0003_*` (앱별 leaf).
+
+### 시리얼라이저 응답
+
+**`PublicPlaceSerializer`** — `marker` 키 추가:
+```json
+{
+  "place_id": "...", "slug": "...", "name": "...", "status": "ACTIVE",
+  "center": {...}|null, "bbox": {...}|null, "grid": {...}|null,
+  "marker": {
+    "image_url": "https://.../media/stores/markers/xxx.png",
+    "targets_url": "https://.../media/stores/markers/xxx.mind",
+    "real_size_m": 0.1
+  } | null
+}
+```
+
+**`PublicMemorySerializer`** — `anchor` 키 추가:
+```json
+{
+  "id": "...", "grid_cell": {...}, "point": {...},
+  "anchor": { "x": 0.12, "y": 0.0, "z": -0.85 } | null,
+  "author_nickname": "...", "content": "...", "sticker_type": "NONE",
+  "images": [...], "created_at": "..."
+}
+```
+
+**`PublicMemoryCreateSerializer`** — GPS 모드 또는 anchor 모드 선택 가능:
+- `lat/lng` 또는 `anchor_x/y/z` 중 **하나는 필수**
+- 둘 다 보내면 둘 다 저장 (서로 독립)
+- bbox 검증은 GPS 모드일 때만 적용
+
+### 엔드포인트 (요약)
+
+손님 (AllowAny):
+- `GET /api/v1/public/places/{slug}` — 매장 메타 (`marker` 포함)
+- `GET /api/v1/public/places/{slug}/memories?mode=anchor` — anchor 좌표 있는 메모만
+- `GET /api/v1/public/places/{slug}/memories` — 기존 GPS 메모 (셀/반경 모드)
+- `POST /api/v1/public/places/{slug}/memories` — anchor 또는 GPS 좌표로 메모 작성 (30/min throttle)
+- `POST /api/v1/public/uploads` — 1-step 이미지 업로드 (multipart, 30/min throttle)
+
+사장님 (JWT + IsOwner):
+- `POST /api/v1/owner/auth/login`, `POST /auth/refresh`, `GET /me`
+- `GET /api/v1/owner/stores` — 본인 매장 목록 (pending 메모 수 포함)
+- `GET /api/v1/owner/stores/{slug}/memories?status=PENDING`
+- `POST /api/v1/owner/memories/{uuid}/{approve|reject|hide}`
+- `DELETE /api/v1/owner/memories/{uuid}` — soft delete
+
+### 데이터 흐름 (AR 모드)
+
+```
+[손님] QR 스캔 → /s/{slug} 진입
+   │ GET /public/places/{slug}              → Place(marker 포함)
+   ▼
+[손님] AR 모드 진입 → WebXR session start
+   │ marker_image 다운로드 → ImageBitmap → trackedImages 등록
+   │ navigator.xr.requestSession('immersive-ar', { trackedImages, ... })
+   │ 마커 인식 → markerPose를 origin으로 저장
+   │ ARCore SLAM이 마커 안 보여도 카메라 위치 추적 이어감
+   ▼
+[손님] GET /public/places/{slug}/memories?mode=anchor
+   │ anchor_x/y/z 미터 좌표를 marker origin 기준으로 3D 공간에 placement
+   ▼
+[손님] 메모 작성
+   │ 카메라 위치 → marker_inverse 곱 → (anchor_x, anchor_y, anchor_z) 미터
+   │ POST /public/places/{slug}/memories with anchor_x/y/z
+   ▼
+[백엔드] Record.objects.create(anchor_x/y/z, ...) → MySQL INSERT
+   │ require_approval=True인 매장은 status=pending → 사장님 승인 필요
+   │ require_approval=False면 즉시 approved → 다른 손님에게도 즉시 노출
+```
+
+### CORS
+
+ngrok 같이 도메인이 자주 바뀌는 환경을 위해 `CORS_ALLOWED_ORIGIN_REGEXES`를 추가했다.
+기본값으로 `*.ngrok-free.dev`, `*.ngrok.app`을 허용하며, env로 오버라이드 가능.
+
+```env
+CORS_ALLOWED_ORIGIN_REGEXES=^https://[\w-]+\.ngrok-free\.dev$,^https://[\w-]+\.ngrok\.app$
+```
+
+### 데모용 마커
+
+`media/stores/markers/card.png` (이미지) + `card.mind` (MindAR 호환 타겟) 동봉.
+출처: [hiukim/mind-ar-js — card-example](https://github.com/hiukim/mind-ar-js/tree/master/examples/image-tracking/assets/card-example).
+WebXR Image Tracking을 쓰는 경우 `.mind`는 사용하지 않고 `card.png`만 ImageBitmap으로 변환해 쓰면 된다.
+
+### 운영 시 보강 필요
+
+매장 등록/QR 자동 발급/멀티 마커 등 운영 진입 전 추가가 필요한 항목은 별도 문서 참조: [ROADMAP.md](./ROADMAP.md)

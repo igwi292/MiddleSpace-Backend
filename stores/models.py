@@ -64,6 +64,20 @@ class Store(TimeStampedModel):
     require_approval = models.BooleanField(default=True, verbose_name='승인 필요')  # True면 기록 등록 시 승인 필요
     is_active = models.BooleanField(default=True, verbose_name='활성')
 
+    # === AR 마커 (실내 placement origin) ===
+    # 매장 입구/벽에 부착된 고정 이미지. 카메라가 이 마커를 인식해 origin(0,0,0)을 잡음.
+    marker_image = models.ImageField(
+        upload_to='stores/markers/', blank=True, verbose_name='AR 마커 이미지',
+    )
+    # MindAR가 사용하는 사전 컴파일된 .mind 파일. 클라이언트가 다운받아 image-tracking에 사용.
+    marker_targets = models.FileField(
+        upload_to='stores/markers/', blank=True, verbose_name='AR 마커 타겟(.mind)',
+    )
+    # 마커 실물의 가로 길이(미터). MindAR scale → 실측 미터 변환에 사용.
+    marker_real_size_m = models.FloatField(
+        default=0.1, verbose_name='AR 마커 실측 가로(m)',
+    )
+
     # === GPS / 그리드 메타 (WebXR 클라이언트에 전달) ===
     # 매장 중심 — 좌표가 있으면 m_per_deg_*가 save()에서 자동 채워짐
     center_lat = models.FloatField(null=True, blank=True, verbose_name='중심 위도')

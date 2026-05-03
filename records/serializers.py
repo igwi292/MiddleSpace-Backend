@@ -34,6 +34,7 @@ class PublicMemorySerializer(serializers.ModelSerializer):
     id = serializers.UUIDField(source='uuid', read_only=True)
     grid_cell = serializers.SerializerMethodField()
     point = serializers.SerializerMethodField()
+    anchor = serializers.SerializerMethodField()
     images = serializers.SerializerMethodField()
 
     class Meta:
@@ -42,6 +43,7 @@ class PublicMemorySerializer(serializers.ModelSerializer):
             'id',
             'grid_cell',
             'point',
+            'anchor',
             'author_nickname',
             'content',
             'sticker_type',
@@ -54,6 +56,12 @@ class PublicMemorySerializer(serializers.ModelSerializer):
 
     def get_point(self, obj: Record) -> dict:
         return {'lat': obj.latitude, 'lng': obj.longitude}
+
+    def get_anchor(self, obj: Record):
+        # AR 마커 origin 기준 좌표가 있으면 dict, 없으면 null.
+        if obj.anchor_x is None or obj.anchor_y is None or obj.anchor_z is None:
+            return None
+        return {'x': obj.anchor_x, 'y': obj.anchor_y, 'z': obj.anchor_z}
 
     def get_images(self, obj: Record) -> list[dict]:
         request = self.context.get('request')
@@ -84,10 +92,16 @@ class PublicMemoryCreateSerializer(serializers.Serializer):
     """
     공개 메모 작성 입력 검증.
     `context['store']` 필요 — bbox 검증에 사용.
+
+    GPS 모드(lat/lng) 또는 AR anchor 모드(anchor_x/y/z) 둘 중 하나는 필수.
+    둘 다 보내면 둘 다 저장 (서로 독립).
     """
 
-    lat = serializers.FloatField()
-    lng = serializers.FloatField()
+    lat = serializers.FloatField(required=False)
+    lng = serializers.FloatField(required=False)
+    anchor_x = serializers.FloatField(required=False)
+    anchor_y = serializers.FloatField(required=False)
+    anchor_z = serializers.FloatField(required=False)
     author_nickname = serializers.CharField(max_length=30)
     content = serializers.CharField(max_length=500)
     sticker_type = serializers.ChoiceField(
@@ -103,11 +117,21 @@ class PublicMemoryCreateSerializer(serializers.Serializer):
     )
 
     def validate(self, attrs):
-        store = self.context.get('store')
-        if store is not None and not is_within_bbox(store, attrs['lat'], attrs['lng']):
-            raise serializers.ValidationError({
-                'lat': '좌표가 매장 bbox 범위를 벗어났습니다.',
-            })
+        has_gps = 'lat' in attrs and 'lng' in attrs
+        has_anchor = (
+            'anchor_x' in attrs and 'anchor_y' in attrs and 'anchor_z' in attrs
+        )
+        if not (has_gps or has_anchor):
+            raise serializers.ValidationError(
+                'GPS 좌표(lat/lng) 또는 AR anchor 좌표(anchor_x/y/z) 중 하나는 필수입니다.',
+            )
+        # bbox 검증은 GPS가 있을 때만 (anchor 모드는 매장 안 placement라 불필요)
+        if has_gps:
+            store = self.context.get('store')
+            if store is not None and not is_within_bbox(store, attrs['lat'], attrs['lng']):
+                raise serializers.ValidationError({
+                    'lat': '좌표가 매장 bbox 범위를 벗어났습니다.',
+                })
         return attrs
 
 

@@ -174,6 +174,11 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # CORS settings
 CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS', default=['http://localhost:3000'])
+# ngrok 터널은 매번 도메인이 바뀌어 정적 origin 등록이 비효율 → regex로 ngrok-free.dev / ngrok.app 전부 허용.
+CORS_ALLOWED_ORIGIN_REGEXES = env.list(
+    'CORS_ALLOWED_ORIGIN_REGEXES',
+    default=[r'^https://[\w-]+\.ngrok-free\.dev$', r'^https://[\w-]+\.ngrok\.app$'],
+)
 
 # REST Framework settings
 REST_FRAMEWORK = {

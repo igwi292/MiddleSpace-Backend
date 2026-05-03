@@ -92,6 +92,13 @@ class Record(TimeStampedModel):
     grid_x = models.IntegerField(null=True, blank=True, verbose_name='그리드 X')
     grid_y = models.IntegerField(null=True, blank=True, verbose_name='그리드 Y')
 
+    # === AR anchor (마커 origin 기준 미터 좌표) ===
+    # 매장 마커를 카메라가 인식한 시점을 origin(0,0,0)으로 했을 때의 상대 좌표.
+    # GPS와 독립적으로 동작 — 둘 중 하나만 있어도 메모 표시 가능.
+    anchor_x = models.FloatField(null=True, blank=True, verbose_name='anchor X(m)')
+    anchor_y = models.FloatField(null=True, blank=True, verbose_name='anchor Y(m)')
+    anchor_z = models.FloatField(null=True, blank=True, verbose_name='anchor Z(m)')
+
     # === 스티커 ===
     sticker_type = models.CharField(
         max_length=20,
