@@ -61,6 +61,7 @@ class Record(TimeStampedModel):
     author_nickname = models.CharField(
         max_length=30, blank=True, verbose_name='작성자 닉네임',  # 닉네임 스냅샷 (유저 탈퇴 후에도 표시용)
     )
+    visitor_name = models.CharField(max_length=50, blank=True, verbose_name='방문자 이름')
 
     # === 콘텐츠 ===
     content = models.TextField(max_length=500, verbose_name='내용')
