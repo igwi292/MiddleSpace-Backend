@@ -1,0 +1,27 @@
+"""
+backend.api_public_urls
+───────────────────────
+공개(=비인증) API 라우팅 모음.
+
+별도 Django 앱을 만들지 않고 단일 모듈로 두는 이유 (결정사항 #5):
+- INSTALLED_APPS / migrations 부담 회피
+- 라우팅만 모이므로 한 파일로 충분
+"""
+
+from django.urls import path
+
+from records.views import PublicMemoryListView, PublicUploadCreateView
+from stores.views import PublicPlaceDetail
+
+urlpatterns = [
+    # GET /api/v1/public/places/{slug}
+    path('places/<slug:slug>', PublicPlaceDetail.as_view(), name='public-place-detail'),
+    # GET / POST /api/v1/public/places/{slug}/memories
+    path(
+        'places/<slug:slug>/memories',
+        PublicMemoryListView.as_view(),
+        name='public-memory-list',
+    ),
+    # POST /api/v1/public/uploads
+    path('uploads', PublicUploadCreateView.as_view(), name='public-upload'),
+]

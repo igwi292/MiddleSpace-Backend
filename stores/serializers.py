@@ -1,9 +1,16 @@
+"""
+stores.serializers
+──────────────────
+매장 공개/관리 API 시리얼라이저.
+"""
+
 from rest_framework import serializers
 
-from .models import Store
+from stores.models import Store
 
 
 class StoreSerializer(serializers.ModelSerializer):
+    """관리자용 매장 CRUD 시리얼라이저."""
     qr_url = serializers.SerializerMethodField()
 
     class Meta:
@@ -17,4 +24,74 @@ class StoreSerializer(serializers.ModelSerializer):
         read_only_fields = ['uuid', 'slug', 'qr_url', 'created_at', 'updated_at']
 
     def get_qr_url(self, obj):
-        return f'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=https://bokbuk.app/s/{obj.slug}'
+        return (
+            'https://api.qrserver.com/v1/create-qr-code/'
+            f'?size=200x200&data=https://bokbuk.app/s/{obj.slug}'
+        )
+
+
+class OwnerStoreSerializer(serializers.ModelSerializer):
+    """사장님 매장 목록용. pending 메모 개수 포함."""
+    place_id = serializers.UUIDField(source='uuid', read_only=True)
+    pending_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Store
+        fields = [
+            'place_id', 'slug', 'name', 'is_active',
+            'theme', 'require_approval',
+            'pending_count', 'created_at',
+        ]
+
+    def get_pending_count(self, obj: Store) -> int:
+        return obj.records(manager='objects').filter(status='pending').count()
+
+
+class PublicPlaceSerializer(serializers.ModelSerializer):
+    """
+    공개 매장 메타.
+
+    응답 키 컨벤션:
+    - snake_case (백엔드 ↔ 클라이언트 계약 일관성)
+    - status는 대문자 (ACTIVE/INACTIVE)
+    - place_id는 uuid 문자열 (정수 PK 미노출)
+    - grid/bbox/center가 비어있으면 null 반환
+    """
+    place_id = serializers.UUIDField(source='uuid', read_only=True)
+    status = serializers.SerializerMethodField()
+    center = serializers.SerializerMethodField()
+    bbox = serializers.SerializerMethodField()
+    grid = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Store
+        fields = ['place_id', 'slug', 'name', 'status', 'center', 'bbox', 'grid']
+
+    def get_status(self, obj: Store) -> str:
+        return 'ACTIVE' if obj.is_active else 'INACTIVE'
+
+    def get_center(self, obj: Store):
+        if obj.center_lat is None or obj.center_lng is None:
+            return None
+        return {'lat': obj.center_lat, 'lng': obj.center_lng}
+
+    def get_bbox(self, obj: Store):
+        if obj.bbox_min_lat is None:
+            return None
+        return {
+            'min_lat': obj.bbox_min_lat,
+            'max_lat': obj.bbox_max_lat,
+            'min_lng': obj.bbox_min_lng,
+            'max_lng': obj.bbox_max_lng,
+        }
+
+    def get_grid(self, obj: Store):
+        if not obj.has_grid:
+            return None
+        return {
+            'origin_lat': obj.grid_origin_lat,
+            'origin_lng': obj.grid_origin_lng,
+            'cell_size_m': obj.grid_cell_size_m,
+            'm_per_deg_lat': obj.m_per_deg_lat,
+            'm_per_deg_lng': obj.m_per_deg_lng,
+        }

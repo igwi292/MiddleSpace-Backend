@@ -1,9 +1,192 @@
-from django.utils import timezone
-from rest_framework import generics, permissions
-from rest_framework.response import Response
+"""
+records.views
+─────────────
+공개 메모 조회/작성/이미지 업로드와 관리자용 기록 관리 뷰.
+"""
 
-from .models import Record
-from .serializers import RecordSerializer, RecordStatusUpdateSerializer
+import os
+import uuid as uuid_lib
+
+from django.core.files.storage import default_storage
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from PIL import Image
+from rest_framework import generics, permissions, status as http_status
+from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.views import APIView
+
+from common.grid import cells_within_radius, parse_cells_param
+from records.models import Record, RecordImage
+from records.serializers import (
+    PublicMemoryCreateSerializer,
+    PublicMemorySerializer,
+    PublicUploadInputSerializer,
+    RecordSerializer,
+    RecordStatusUpdateSerializer,
+)
+from stores.models import Store
+
+
+MAX_CELLS = 50
+MAX_RADIUS_M = 200
+MAX_RESULTS = 500
+
+
+class PublicMemoryListView(APIView):
+    """
+    GET  /api/v1/public/places/{slug}/memories  — 조회 (셀/반경 두 모드)
+    POST /api/v1/public/places/{slug}/memories  — 작성 (rate-limited)
+    """
+
+    permission_classes = [permissions.AllowAny]
+    throttle_scope = 'memory_create'
+
+    def get_throttles(self):
+        if self.request.method == 'POST':
+            return [ScopedRateThrottle()]
+        return []
+
+    def get(self, request, slug):
+        store = get_object_or_404(Store, slug=slug, is_active=True)
+
+        qs = (
+            Record.objects.visible()
+            .filter(
+                store=store,
+                grid_x__isnull=False,
+                grid_y__isnull=False,
+                latitude__isnull=False,
+                longitude__isnull=False,
+            )
+            .select_related('store')
+            .prefetch_related('images')
+        )
+
+        cells_param = request.query_params.get('cells')
+        lat_param = request.query_params.get('lat')
+
+        if cells_param:
+            try:
+                cells = parse_cells_param(cells_param, max_cells=MAX_CELLS)
+            except ValueError as e:
+                return Response({'detail': str(e)}, status=http_status.HTTP_400_BAD_REQUEST)
+            if not cells:
+                return Response({'items': []})
+            qs = qs.filter(self._cells_q(cells))
+
+        elif lat_param is not None:
+            try:
+                lat = float(lat_param)
+                lng = float(request.query_params['lng'])
+                radius_m = float(request.query_params.get('radius_m', 30))
+            except (KeyError, ValueError, TypeError):
+                return Response(
+                    {'detail': 'lat, lng, radius_m must be numeric'},
+                    status=http_status.HTTP_400_BAD_REQUEST,
+                )
+            if radius_m <= 0 or radius_m > MAX_RADIUS_M:
+                return Response(
+                    {'detail': f'radius_m must be in (0, {MAX_RADIUS_M}]'},
+                    status=http_status.HTTP_400_BAD_REQUEST,
+                )
+            if not store.has_grid:
+                return Response({'items': []})
+            cells = cells_within_radius(store, lat, lng, radius_m)
+            qs = qs.filter(self._cells_q(cells))
+
+        memories = list(qs.order_by('-created_at')[:MAX_RESULTS])
+        serializer = PublicMemorySerializer(
+            memories, many=True, context={'request': request},
+        )
+        return Response({'items': serializer.data})
+
+    @staticmethod
+    def _cells_q(cells: list[tuple[int, int]]) -> Q:
+        q = Q()
+        for gx, gy in cells:
+            q |= Q(grid_x=gx, grid_y=gy)
+        return q
+
+    def post(self, request, slug):
+        store = get_object_or_404(Store, slug=slug, is_active=True)
+
+        serializer = PublicMemoryCreateSerializer(
+            data=request.data,
+            context={'store': store, 'request': request},
+        )
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        record = Record.objects.create(
+            store=store,
+            latitude=data['lat'],
+            longitude=data['lng'],
+            author_nickname=data['author_nickname'],
+            visitor_name=data.get('author_nickname', ''),
+            content=data['content'],
+            sticker_type=data.get('sticker_type', Record.StickerType.NONE),
+        )
+
+        for key in data.get('image_keys', []) or []:
+            img = RecordImage(record=record, object_key=key)
+            img.image.name = key
+            img.save()
+
+        record = (
+            Record.objects
+            .prefetch_related('images')
+            .select_related('store')
+            .get(pk=record.pk)
+        )
+        response_serializer = PublicMemorySerializer(
+            record, context={'request': request},
+        )
+        return Response(response_serializer.data, status=http_status.HTTP_201_CREATED)
+
+
+class PublicUploadCreateView(APIView):
+    """
+    POST /api/v1/public/uploads
+    Content-Type: multipart/form-data
+    Body field: file
+    """
+
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'public_upload'
+
+    def post(self, request):
+        serializer = PublicUploadInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        upload = serializer.validated_data['file']
+
+        ext = os.path.splitext(upload.name)[1].lower()
+        now = timezone.now()
+        relative_key = (
+            f'uploads/{now.year}/{now.month:02d}/{uuid_lib.uuid4().hex}{ext}'
+        )
+
+        saved_key = default_storage.save(relative_key, upload)
+
+        upload.seek(0)
+        with Image.open(upload) as img:
+            width, height = img.size
+
+        url = default_storage.url(saved_key)
+        if not url.startswith(('http://', 'https://')):
+            url = request.build_absolute_uri(url)
+
+        return Response(
+            {
+                'object_key': saved_key,
+                'url': url,
+                'width': width,
+                'height': height,
+            },
+            status=http_status.HTTP_201_CREATED,
+        )
 
 
 class RecordListView(generics.ListAPIView):

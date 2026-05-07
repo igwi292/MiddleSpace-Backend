@@ -10,8 +10,8 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
-from pathlib import Path
 from datetime import timedelta
+from pathlib import Path
 import environ
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -131,9 +131,41 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 
-# Media files
+# Media files — 로컬 폴백
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+# ─────────────────────────────────────────────────
+# Storage backend — USE_S3 토글로 로컬/S3 전환
+# ─────────────────────────────────────────────────
+# USE_S3=True 일 때 S3 (AWS_* 환경변수 필요)
+# USE_S3=False (기본) 일 때 로컬 FileSystemStorage
+# 두 경우 모두 default_storage 추상 사용 — view 코드는 변경 없음
+USE_S3 = env.bool('USE_S3', default=False)
+
+if USE_S3:
+    AWS_ACCESS_KEY_ID = env('AWS_ACCESS_KEY_ID')
+    AWS_SECRET_ACCESS_KEY = env('AWS_SECRET_ACCESS_KEY')
+    AWS_STORAGE_BUCKET_NAME = env('AWS_STORAGE_BUCKET_NAME')
+    AWS_S3_REGION_NAME = env('AWS_S3_REGION_NAME', default='ap-northeast-2')
+    # 같은 키로 새 파일이 들어와도 덮어쓰지 않고 suffix 자동 추가
+    AWS_S3_FILE_OVERWRITE = False
+    # ACL을 사용하지 않고 버킷 정책으로 제어 (권장)
+    AWS_DEFAULT_ACL = None
+    # True면 모든 URL이 presigned (private 버킷용)
+    # False면 버킷 정책상 public-read 가정 (CDN 캐시 친화)
+    AWS_QUERYSTRING_AUTH = env.bool('AWS_QUERYSTRING_AUTH', default=False)
+    # CloudFront 등 커스텀 도메인 사용 시 지정
+    AWS_S3_CUSTOM_DOMAIN = env('AWS_S3_CUSTOM_DOMAIN', default='')
+
+    STORAGES = {
+        'default': {
+            'BACKEND': 'storages.backends.s3.S3Storage',
+        },
+        'staticfiles': {
+            'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
+        },
+    }
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
@@ -154,15 +186,20 @@ REST_FRAMEWORK = {
     ],
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,
+    'DEFAULT_THROTTLE_RATES': {
+        'memory_create': '30/minute',
+        'public_upload': '30/minute',
+    },
 }
 
-# JWT settings
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(hours=1),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
-    'ROTATE_REFRESH_TOKENS': True,
+    'ROTATE_REFRESH_TOKENS': False,
     'BLACKLIST_AFTER_ROTATION': False,
     'AUTH_HEADER_TYPES': ('Bearer',),
+    'USER_ID_FIELD': 'id',
+    'USER_ID_CLAIM': 'user_id',
 }
 
 # Custom User Model

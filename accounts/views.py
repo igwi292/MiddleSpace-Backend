@@ -1,12 +1,35 @@
+"""
+accounts.views
+──────────────
+인증 / 프로필 / 대시보드 뷰.
+"""
+
 from django.utils import timezone
 from rest_framework import generics, permissions
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt.views import TokenObtainPairView
 
-from stores.models import Store
+from accounts.models import OwnerProfile
+from accounts.serializers import (
+    OwnerLoginSerializer,
+    OwnerProfileUpdateSerializer,
+    RegisterSerializer,
+    UserSerializer,
+)
 from records.models import Record
-from .models import OwnerProfile
-from .serializers import RegisterSerializer, UserSerializer, OwnerProfileUpdateSerializer
+from stores.models import Store
+
+
+class OwnerLoginView(TokenObtainPairView):
+    """
+    POST /api/v1/owner/auth/login
+    body: { "email": "...", "password": "..." }
+    response: { "access": "...", "refresh": "...", "user": { ... } }
+
+    owner 계정 외에는 400.
+    """
+    serializer_class = OwnerLoginSerializer
 
 
 class RegisterView(generics.CreateAPIView):
