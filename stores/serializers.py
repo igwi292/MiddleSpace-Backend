@@ -62,10 +62,27 @@ class PublicPlaceSerializer(serializers.ModelSerializer):
     center = serializers.SerializerMethodField()
     bbox = serializers.SerializerMethodField()
     grid = serializers.SerializerMethodField()
+    marker = serializers.SerializerMethodField()
 
     class Meta:
         model = Store
-        fields = ['place_id', 'slug', 'name', 'status', 'center', 'bbox', 'grid']
+        fields = ['place_id', 'slug', 'name', 'status', 'center', 'bbox', 'grid', 'marker']
+
+    def get_marker(self, obj: Store):
+        # AR 마커 메타. .mind 타겟 파일이 있어야만 클라이언트에서 image-tracking 가능 → 둘 다 있을 때만 노출.
+        if not (obj.marker_targets and obj.marker_image):
+            return None
+        request = self.context.get('request')
+        img_url = obj.marker_image.url
+        tgt_url = obj.marker_targets.url
+        if request is not None:
+            img_url = request.build_absolute_uri(img_url)
+            tgt_url = request.build_absolute_uri(tgt_url)
+        return {
+            'image_url': img_url,
+            'targets_url': tgt_url,
+            'real_size_m': obj.marker_real_size_m,
+        }
 
     def get_status(self, obj: Store) -> str:
         return 'ACTIVE' if obj.is_active else 'INACTIVE'

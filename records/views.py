@@ -51,6 +51,28 @@ class PublicMemoryListView(APIView):
     def get(self, request, slug):
         store = get_object_or_404(Store, slug=slug, is_active=True)
 
+        mode = request.query_params.get('mode')
+
+        # mode=anchor: AR 마커 origin 기준 좌표를 가진 메모만 (셀/반경 무관)
+        if mode == 'anchor':
+            qs = (
+                Record.objects.visible()
+                .filter(
+                    store=store,
+                    anchor_x__isnull=False,
+                    anchor_y__isnull=False,
+                    anchor_z__isnull=False,
+                )
+                .select_related('store')
+                .prefetch_related('images')
+                .order_by('-created_at')[:MAX_RESULTS]
+            )
+            serializer = PublicMemorySerializer(
+                list(qs), many=True, context={'request': request},
+            )
+            return Response({'items': serializer.data})
+
+        # 기본 쿼리셋: 매장의 visible(approved + not deleted) GPS 메모만
         qs = (
             Record.objects.visible()
             .filter(
@@ -121,8 +143,11 @@ class PublicMemoryListView(APIView):
 
         record = Record.objects.create(
             store=store,
-            latitude=data['lat'],
-            longitude=data['lng'],
+            latitude=data.get('lat'),
+            longitude=data.get('lng'),
+            anchor_x=data.get('anchor_x'),
+            anchor_y=data.get('anchor_y'),
+            anchor_z=data.get('anchor_z'),
             author_nickname=data['author_nickname'],
             visitor_name=data.get('author_nickname', ''),
             content=data['content'],

@@ -269,11 +269,12 @@ class PublicMemoryListAPITests(APITestCase):
         item = res.json()['items'][0]
         self.assertEqual(
             set(item.keys()),
-            {'id', 'grid_cell', 'point', 'author_nickname', 'content',
+            {'id', 'grid_cell', 'point', 'anchor', 'author_nickname', 'content',
              'sticker_type', 'images', 'created_at'},
         )
         self.assertEqual(set(item['grid_cell'].keys()), {'grid_x', 'grid_y'})
         self.assertEqual(set(item['point'].keys()), {'lat', 'lng'})
+        self.assertIsNone(item['anchor'])
         self.assertEqual(item['sticker_type'], 'HEART')
         self.assertEqual(item['id'], str(m.uuid))
         self.assertEqual(item['content'], 'hello')
@@ -324,6 +325,7 @@ class PublicMemoryCreateAPITests(APITestCase):
         self.assertEqual(data['content'], '오늘 여기서 친구랑 떡볶이 먹었다.')
         self.assertEqual(data['sticker_type'], 'HEART')
         self.assertEqual(data['point'], {'lat': 37.5562, 'lng': 126.9230})
+        self.assertIsNone(data['anchor'])
         # 셀이 자동 계산됨
         self.assertIsNotNone(data['grid_cell']['grid_x'])
         self.assertIsNotNone(data['grid_cell']['grid_y'])
@@ -344,7 +346,7 @@ class PublicMemoryCreateAPITests(APITestCase):
         item = res.json()
         self.assertEqual(
             set(item.keys()),
-            {'id', 'grid_cell', 'point', 'author_nickname', 'content',
+            {'id', 'grid_cell', 'point', 'anchor', 'author_nickname', 'content',
              'sticker_type', 'images', 'created_at'},
         )
 
@@ -396,9 +398,17 @@ class PublicMemoryCreateAPITests(APITestCase):
         res = self.client.post(self._url(), {}, format='json')
         self.assertEqual(res.status_code, 400)
         body = res.json()
-        # 4개 필드 누락 — 모두 에러로 잡혀야 함
-        for field in ('lat', 'lng', 'author_nickname', 'content'):
+        # 필수 텍스트 필드 누락 — 좌표는 GPS 또는 AR anchor 중 하나면 됨.
+        for field in ('author_nickname', 'content'):
             self.assertIn(field, body)
+
+    def test_missing_coordinates_returns_400(self):
+        payload = self._payload()
+        del payload['lat']
+        del payload['lng']
+        res = self.client.post(self._url(), payload, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('non_field_errors', res.json())
 
     def test_too_many_images_returns_400(self):
         res = self.client.post(self._url(), self._payload(
