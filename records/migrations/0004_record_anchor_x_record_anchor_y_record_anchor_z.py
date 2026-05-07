@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('records', '0002_recordimage_record_grid_x_record_grid_y_and_more'),
+        ('records', '0003_recordimage_record_grid_x_record_grid_y_and_more'),
     ]
 
     operations = [

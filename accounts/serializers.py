@@ -8,11 +8,13 @@ from django.contrib.auth import get_user_model
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
+from accounts.models import OwnerProfile
+
 User = get_user_model()
 
 
 class _UserSummarySerializer(serializers.ModelSerializer):
-    """로그인/me 응답에 들어가는 최소 사용자 정보."""
+    """로그인 응답에 들어가는 최소 사용자 정보."""
     uuid = serializers.UUIDField(read_only=True)
 
     class Meta:
@@ -43,9 +45,30 @@ class OwnerLoginSerializer(TokenObtainPairSerializer):
         return data
 
 
-class MeSerializer(serializers.ModelSerializer):
-    """GET /me 응답. owner / visitor 공통."""
+class RegisterSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, min_length=8)
+
+    class Meta:
+        model = User
+        fields = ['email', 'password', 'nickname', 'phone']
+
+    def create(self, validated_data):
+        password = validated_data.pop('password')
+        user = User(**validated_data)
+        user.set_password(password)
+        user.save()
+        return user
+
+
+class OwnerProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OwnerProfile
+        fields = ['business_name', 'business_registration_number']
+
+
+class UserSerializer(serializers.ModelSerializer):
     uuid = serializers.UUIDField(read_only=True)
+    owner_profile = OwnerProfileSerializer(read_only=True)
     business_name = serializers.SerializerMethodField()
 
     class Meta:
@@ -53,11 +76,19 @@ class MeSerializer(serializers.ModelSerializer):
         fields = [
             'uuid', 'email', 'nickname', 'phone', 'user_type',
             'agreed_to_terms', 'agreed_to_privacy', 'agreed_at',
-            'date_joined', 'business_name',
+            'owner_profile', 'business_name', 'date_joined',
         ]
-        read_only_fields = fields
+        read_only_fields = [
+            'uuid', 'email', 'user_type', 'agreed_at',
+            'owner_profile', 'business_name', 'date_joined',
+        ]
 
     def get_business_name(self, obj):
-        # owner인 경우에만 OwnerProfile.business_name 노출
         profile = getattr(obj, 'owner_profile', None)
         return profile.business_name if profile else None
+
+
+class OwnerProfileUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OwnerProfile
+        fields = ['business_name', 'business_registration_number']

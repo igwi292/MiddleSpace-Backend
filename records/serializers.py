@@ -1,27 +1,7 @@
 """
 records.serializers
 ───────────────────
-공개 메모(=Record) 시리얼라이저.
-
-응답 형태(설계 문서 §3-1):
-{
-  "id": "<uuid>",
-  "grid_cell": { "grid_x": 12, "grid_y": 34 },
-  "point": { "lat": ..., "lng": ... },
-  "author_nickname": "...",
-  "content": "...",
-  "sticker_type": "HEART",
-  "images": [{ "url": "https://...", "width": 800, "height": 600 }],
-  "created_at": "2026-04-29T12:34:56Z"
-}
-
-요청 형태(§3-3):
-{
-  "lat": 37.5562, "lng": 126.9233,
-  "author_nickname": "...", "content": "...",
-  "sticker_type": "HEART",
-  "image_keys": ["uploads/.../uuid.jpg"]
-}
+방문 기록 공개/관리 API 시리얼라이저.
 """
 
 from rest_framework import serializers
@@ -30,7 +10,45 @@ from common.grid import is_within_bbox
 from records.models import Record, RecordImage
 
 
+class RecordSerializer(serializers.ModelSerializer):
+    """관리자용 기록 목록/상태 응답."""
+    store_uuid = serializers.UUIDField(source='store.uuid', read_only=True)
+    store_name = serializers.CharField(source='store.name', read_only=True)
+
+    class Meta:
+        model = Record
+        fields = [
+            'uuid', 'store', 'store_uuid', 'store_name',
+            'visitor_name', 'author_nickname', 'status', 'content',
+            'is_deleted', 'created_at', 'updated_at',
+        ]
+        read_only_fields = [
+            'uuid', 'store_uuid', 'store_name',
+            'is_deleted', 'created_at', 'updated_at',
+        ]
+
+
+class RecordStatusUpdateSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(
+        choices=['pending', 'approved', 'rejected', 'hidden', 'deleted'],
+    )
+
+
 class PublicMemorySerializer(serializers.ModelSerializer):
+    """
+    공개 메모(=Record) 응답.
+
+    {
+      "id": "<uuid>",
+      "grid_cell": { "grid_x": 12, "grid_y": 34 },
+      "point": { "lat": ..., "lng": ... },
+      "author_nickname": "...",
+      "content": "...",
+      "sticker_type": "HEART",
+      "images": [{ "url": "https://...", "width": 800, "height": 600 }],
+      "created_at": "2026-04-29T12:34:56Z"
+    }
+    """
     id = serializers.UUIDField(source='uuid', read_only=True)
     grid_cell = serializers.SerializerMethodField()
     point = serializers.SerializerMethodField()
@@ -79,12 +97,6 @@ class PublicMemorySerializer(serializers.ModelSerializer):
         }
 
 
-# ─────────────────────────────────────────────────
-# 메모 작성용 (POST)
-# ─────────────────────────────────────────────────
-
-
-# 이미지 N장 상한 — 한 메모에 너무 많이 붙는 것 방지
 MAX_IMAGES_PER_MEMORY = 10
 
 
@@ -135,12 +147,6 @@ class PublicMemoryCreateSerializer(serializers.Serializer):
         return attrs
 
 
-# ─────────────────────────────────────────────────
-# 이미지 업로드 (1-step multipart)
-# ─────────────────────────────────────────────────
-
-
-# 허용 확장자 — 와일드 포맷(GIF, BMP 등)은 차단
 ALLOWED_UPLOAD_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
 MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024  # 10MB
 
@@ -170,11 +176,6 @@ class PublicUploadInputSerializer(serializers.Serializer):
         return value
 
 
-# ─────────────────────────────────────────────────
-# Owner — 메모 관리용 (status / is_deleted 포함)
-# ─────────────────────────────────────────────────
-
-
 class OwnerMemorySerializer(PublicMemorySerializer):
     """
     owner가 자기 매장 메모를 보고 관리할 때 사용.
@@ -188,5 +189,4 @@ class OwnerMemorySerializer(PublicMemorySerializer):
         ]
 
     def get_status(self, obj: Record) -> str:
-        # 모델은 소문자, 응답은 대문자 (PlaceMeta.status와 일관)
         return obj.status.upper() if obj.status else ''

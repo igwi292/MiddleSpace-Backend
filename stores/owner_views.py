@@ -19,6 +19,7 @@ class OwnerStoreListView(generics.ListAPIView):
 
     permission_classes = [permissions.IsAuthenticated, IsOwner]
     serializer_class = OwnerStoreSerializer
+    pagination_class = None
 
     def get_queryset(self):
         return (

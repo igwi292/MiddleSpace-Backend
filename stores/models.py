@@ -10,6 +10,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.utils.text import slugify
 
 from common.models import TimeStampedModel
 
@@ -43,6 +44,7 @@ class Store(TimeStampedModel):
 
     # === 기본 정보 ===
     name = models.CharField(max_length=100, verbose_name='매장명')
+    business_number = models.CharField(max_length=20, blank=True, verbose_name='사업자번호')
     description = models.TextField(blank=True, verbose_name='설명')
     location = models.CharField(max_length=200, blank=True, verbose_name='위치')
 
@@ -113,10 +115,16 @@ class Store(TimeStampedModel):
 
     def save(self, *args, **kwargs):
         """
+        slug가 비어있으면 매장명+uuid 기반으로 자동 생성.
         center_lat 입력 시 m_per_deg_*를 WGS84 근사식으로 자동 채움.
         grid_origin이 비어있고 bbox가 있으면 bbox.min으로 자동 설정.
         수동 오버라이드 가능: 해당 필드를 명시적으로 채워서 save하면 그 값 유지.
         """
+        if not self.slug:
+            uuid_prefix = str(self.uuid).replace('-', '')[:8]
+            name_slug = slugify(self.name, allow_unicode=True)[:40]
+            self.slug = f'{name_slug}-{uuid_prefix}' if name_slug else uuid_prefix
+
         if self.center_lat is not None and self.m_per_deg_lat is None:
             from common.grid import meters_per_deg
             m_lat, m_lng = meters_per_deg(self.center_lat)

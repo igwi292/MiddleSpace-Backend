@@ -177,13 +177,14 @@ class PublicPlaceDetailAPITests(APITestCase):
         self.assertIsNone(data['center'])
         self.assertIsNone(data['bbox'])
         self.assertIsNone(data['grid'])
+        self.assertIsNone(data['marker'])
 
     def test_response_keys_match_contract(self):
         res = self.client.get(self._url('hongdae-street'))
         data = res.json()
         self.assertEqual(
             set(data.keys()),
-            {'place_id', 'slug', 'name', 'status', 'center', 'bbox', 'grid'},
+            {'place_id', 'slug', 'name', 'status', 'center', 'bbox', 'grid', 'marker'},
         )
 
 

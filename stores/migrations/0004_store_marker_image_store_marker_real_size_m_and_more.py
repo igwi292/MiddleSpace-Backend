@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('stores', '0002_store_bbox_max_lat_store_bbox_max_lng_and_more'),
+        ('stores', '0003_store_bbox_max_lat_store_bbox_max_lng_and_more'),
     ]
 
     operations = [

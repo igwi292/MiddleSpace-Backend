@@ -12,7 +12,6 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 
 from datetime import timedelta
 from pathlib import Path
-
 import environ
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -47,6 +46,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     # Third party
     'rest_framework',
+    'rest_framework_simplejwt',
     'corsheaders',
     # Local apps
     'common',
@@ -179,20 +179,18 @@ CORS_ALLOWED_ORIGIN_REGEXES = env.list(
     'CORS_ALLOWED_ORIGIN_REGEXES',
     default=[r'^https://[\w-]+\.ngrok-free\.dev$', r'^https://[\w-]+\.ngrok\.app$'],
 )
+CORS_ALLOW_CREDENTIALS = True
 
 # REST Framework settings
 REST_FRAMEWORK = {
-    'DEFAULT_PERMISSION_CLASSES': [
-        'rest_framework.permissions.AllowAny',
-    ],
-    # 인증: JWT (Authorization: Bearer <token>)
-    # 공개 엔드포인트는 AllowAny이므로 토큰 없어도 동작.
-    # owner 엔드포인트는 view 단위로 IsAuthenticated + IsOwner 명시.
     'DEFAULT_AUTHENTICATION_CLASSES': [
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ],
-    # 스로틀 — 뷰 단위로 throttle_scope를 지정하면 해당 비율 적용.
-    # 운영 환경에서는 LocMemCache(프로세스 단위) 대신 Redis 등 공유 캐시 권장.
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.IsAuthenticated',
+    ],
+    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'PAGE_SIZE': 20,
     'DEFAULT_THROTTLE_RATES': {
         'memory_create': '30/minute',
         'public_upload': '30/minute',
@@ -202,8 +200,9 @@ REST_FRAMEWORK = {
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(hours=1),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
+    'ROTATE_REFRESH_TOKENS': False,
+    'BLACKLIST_AFTER_ROTATION': False,
     'AUTH_HEADER_TYPES': ('Bearer',),
-    # 추가 안전: 액세스 토큰에 user_type 클레임 포함 (auth/login에서 발급)
     'USER_ID_FIELD': 'id',
     'USER_ID_CLAIM': 'user_id',
 }

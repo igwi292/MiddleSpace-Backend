@@ -1,7 +1,7 @@
 """
 records.views
 ─────────────
-공개 메모 조회 / 작성 / 이미지 업로드 뷰.
+공개 메모 조회/작성/이미지 업로드와 관리자용 기록 관리 뷰.
 """
 
 import os
@@ -12,7 +12,7 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from PIL import Image
-from rest_framework import status as http_status
+from rest_framework import generics, permissions, status as http_status
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
@@ -23,26 +23,24 @@ from records.serializers import (
     PublicMemoryCreateSerializer,
     PublicMemorySerializer,
     PublicUploadInputSerializer,
+    RecordSerializer,
+    RecordStatusUpdateSerializer,
 )
 from stores.models import Store
 
 
-# 공개 API 가드 — 악의적/실수로 인한 과도 호출 방지
-MAX_CELLS = 50            # parse_cells_param 통과 한계
-MAX_RADIUS_M = 200        # 반경 모드 상한
-MAX_RESULTS = 500         # 응답 hard cap
+MAX_CELLS = 50
+MAX_RADIUS_M = 200
+MAX_RESULTS = 500
 
 
 class PublicMemoryListView(APIView):
     """
     GET  /api/v1/public/places/{slug}/memories  — 조회 (셀/반경 두 모드)
     POST /api/v1/public/places/{slug}/memories  — 작성 (rate-limited)
-
-    GET: status='approved' + is_deleted=False만 노출. 비-GPS 메모 제외.
-    POST: bbox 검증 통과 시에만 저장. 매장 require_approval에 따라 status 자동.
     """
 
-    # POST에만 스로틀링 적용 (get_throttles에서 분기)
+    permission_classes = [permissions.AllowAny]
     throttle_scope = 'memory_create'
 
     def get_throttles(self):
@@ -91,7 +89,6 @@ class PublicMemoryListView(APIView):
         cells_param = request.query_params.get('cells')
         lat_param = request.query_params.get('lat')
 
-        # ── Mode A: cells ────────────────────────────────────
         if cells_param:
             try:
                 cells = parse_cells_param(cells_param, max_cells=MAX_CELLS)
@@ -101,7 +98,6 @@ class PublicMemoryListView(APIView):
                 return Response({'items': []})
             qs = qs.filter(self._cells_q(cells))
 
-        # ── Mode B: radius ───────────────────────────────────
         elif lat_param is not None:
             try:
                 lat = float(lat_param)
@@ -122,8 +118,6 @@ class PublicMemoryListView(APIView):
             cells = cells_within_radius(store, lat, lng, radius_m)
             qs = qs.filter(self._cells_q(cells))
 
-        # else: 전체 (최대 500)
-
         memories = list(qs.order_by('-created_at')[:MAX_RESULTS])
         serializer = PublicMemorySerializer(
             memories, many=True, context={'request': request},
@@ -137,8 +131,6 @@ class PublicMemoryListView(APIView):
             q |= Q(grid_x=gx, grid_y=gy)
         return q
 
-    # ── POST: 메모 작성 ────────────────────────────────────
-
     def post(self, request, slug):
         store = get_object_or_404(Store, slug=slug, is_active=True)
 
@@ -149,7 +141,6 @@ class PublicMemoryListView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        # Record 생성 — save()에서 grid_x/y 자동 계산 + status 자동 결정
         record = Record.objects.create(
             store=store,
             latitude=data.get('lat'),
@@ -158,20 +149,16 @@ class PublicMemoryListView(APIView):
             anchor_y=data.get('anchor_y'),
             anchor_z=data.get('anchor_z'),
             author_nickname=data['author_nickname'],
+            visitor_name=data.get('author_nickname', ''),
             content=data['content'],
             sticker_type=data.get('sticker_type', Record.StickerType.NONE),
-            # author=None — 익명 작성
         )
 
-        # 이미지 키 → RecordImage 행 생성
-        # 1-step 업로드 결정(#4)에 따라 image.name = object_key 동일하게 설정.
-        # PR5에서 실제 업로드 엔드포인트가 이 키를 발급한다.
         for key in data.get('image_keys', []) or []:
             img = RecordImage(record=record, object_key=key)
             img.image.name = key
             img.save()
 
-        # 응답: 동일 시리얼라이저로 read-side 형태 반환
         record = (
             Record.objects
             .prefetch_related('images')
@@ -184,30 +171,14 @@ class PublicMemoryListView(APIView):
         return Response(response_serializer.data, status=http_status.HTTP_201_CREATED)
 
 
-# ─────────────────────────────────────────────────
-# POST /api/v1/public/uploads — 1-step multipart
-# ─────────────────────────────────────────────────
-
-
 class PublicUploadCreateView(APIView):
     """
     POST /api/v1/public/uploads
     Content-Type: multipart/form-data
     Body field: file
-
-    응답:
-    {
-      "object_key": "uploads/2026/04/<uuid>.jpg",
-      "url": "http://host/media/uploads/2026/04/<uuid>.jpg",
-      "width": 1024,
-      "height": 768
-    }
-
-    클라이언트는 받은 object_key를 메모 작성 POST의 image_keys에 포함해 전송.
-    PR7에서 S3 + presigned URL로 전환할 때 응답에 upload_url/method/headers를
-    추가하면 클라이언트는 PUT 한 번 더 하는 형태로 자연 확장 가능.
     """
 
+    permission_classes = [permissions.AllowAny]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'public_upload'
 
@@ -216,22 +187,18 @@ class PublicUploadCreateView(APIView):
         serializer.is_valid(raise_exception=True)
         upload = serializer.validated_data['file']
 
-        # 저장 경로: uploads/<YYYY>/<MM>/<32hex>.<ext>
         ext = os.path.splitext(upload.name)[1].lower()
         now = timezone.now()
         relative_key = (
             f'uploads/{now.year}/{now.month:02d}/{uuid_lib.uuid4().hex}{ext}'
         )
 
-        # 디스크 저장 (default_storage = local FileSystemStorage)
         saved_key = default_storage.save(relative_key, upload)
 
-        # 이미지 dimension 추출
         upload.seek(0)
         with Image.open(upload) as img:
             width, height = img.size
 
-        # 절대 URL 빌드
         url = default_storage.url(saved_key)
         if not url.startswith(('http://', 'https://')):
             url = request.build_absolute_uri(url)
@@ -245,3 +212,43 @@ class PublicUploadCreateView(APIView):
             },
             status=http_status.HTTP_201_CREATED,
         )
+
+
+class RecordListView(generics.ListAPIView):
+    serializer_class = RecordSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        status_filter = self.request.query_params.get('status')
+        qs = Record.all_objects.filter(store__owner=self.request.user).select_related('store')
+        if status_filter == 'deleted':
+            return qs.filter(is_deleted=True)
+        if status_filter:
+            return qs.filter(status=status_filter, is_deleted=False)
+        return qs.filter(is_deleted=False)
+
+
+class RecordStatusUpdateView(generics.GenericAPIView):
+    serializer_class = RecordStatusUpdateSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    lookup_field = 'uuid'
+
+    def get_queryset(self):
+        return Record.all_objects.filter(store__owner=self.request.user)
+
+    def patch(self, request, uuid):
+        record = self.get_object()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        new_status = serializer.validated_data['status']
+        if new_status == 'deleted':
+            record.is_deleted = True
+            record.deleted_at = timezone.now()
+        else:
+            record.status = new_status
+            record.is_deleted = False
+            record.deleted_at = None
+        record.save()
+
+        return Response(RecordSerializer(record).data)
