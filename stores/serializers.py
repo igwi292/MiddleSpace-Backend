@@ -1,13 +1,7 @@
 """
 stores.serializers
 ──────────────────
-공개 API 시리얼라이저.
-
-응답 키 컨벤션:
-- snake_case (백엔드 ↔ 클라이언트 계약 일관성)
-- status는 대문자 (ACTIVE/INACTIVE) — 내부 모델은 소문자 유지
-- place_id는 uuid 문자열 (정수 PK 노출 방지, 결정사항 #1)
-- grid/bbox/center가 비어있으면 null 반환 → 클라이언트가 GPS 모드 비활성 처리
+매장 공개/관리 API 시리얼라이저.
 """
 
 from rest_framework import serializers
@@ -15,9 +9,25 @@ from rest_framework import serializers
 from stores.models import Store
 
 
-# ─────────────────────────────────────────────────
-# Owner — 본인 매장 목록 시리얼라이저
-# ─────────────────────────────────────────────────
+class StoreSerializer(serializers.ModelSerializer):
+    """관리자용 매장 CRUD 시리얼라이저."""
+    qr_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Store
+        fields = [
+            'uuid', 'name', 'slug', 'business_number',
+            'description', 'location', 'theme',
+            'require_approval', 'is_active',
+            'qr_url', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['uuid', 'slug', 'qr_url', 'created_at', 'updated_at']
+
+    def get_qr_url(self, obj):
+        return (
+            'https://api.qrserver.com/v1/create-qr-code/'
+            f'?size=200x200&data=https://bokbuk.app/s/{obj.slug}'
+        )
 
 
 class OwnerStoreSerializer(serializers.ModelSerializer):
@@ -34,11 +44,19 @@ class OwnerStoreSerializer(serializers.ModelSerializer):
         ]
 
     def get_pending_count(self, obj: Store) -> int:
-        # Record.objects는 is_deleted=False 자동 적용
         return obj.records(manager='objects').filter(status='pending').count()
 
 
 class PublicPlaceSerializer(serializers.ModelSerializer):
+    """
+    공개 매장 메타.
+
+    응답 키 컨벤션:
+    - snake_case (백엔드 ↔ 클라이언트 계약 일관성)
+    - status는 대문자 (ACTIVE/INACTIVE)
+    - place_id는 uuid 문자열 (정수 PK 미노출)
+    - grid/bbox/center가 비어있으면 null 반환
+    """
     place_id = serializers.UUIDField(source='uuid', read_only=True)
     status = serializers.SerializerMethodField()
     center = serializers.SerializerMethodField()

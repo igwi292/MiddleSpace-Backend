@@ -8,8 +8,8 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('records', '0001_initial'),
-        ('stores', '0002_store_bbox_max_lat_store_bbox_max_lng_and_more'),
+        ('records', '0002_record_visitor_name'),
+        ('stores', '0003_store_bbox_max_lat_store_bbox_max_lng_and_more'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
