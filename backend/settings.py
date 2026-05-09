@@ -192,9 +192,19 @@ REST_FRAMEWORK = {
     ],
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,
+    # ── Throttle ──────────────────────────────────────────────────────────────
+    # DEFAULT_THROTTLE_CLASSES 는 전역 적용이라 생략.
+    # 각 View 에서 throttle_classes 로 명시적으로 지정한다.
+    # 캐시 백엔드: 개발 = LocMemCache(기본), 운영 = Redis(CACHES 설정 교체)
     'DEFAULT_THROTTLE_RATES': {
+        # 공개 API (기존)
         'memory_create': '30/minute',
         'public_upload': '30/minute',
+        # 인증 API (Phase 5)
+        'login': '5/minute',            # 무차별 대입 방지
+        'token_refresh': '30/minute',   # 갱신 과열 방지
+        'password_reset': '3/hour',     # 재설정 메일 스팸 방지
+        'email_verification': '3/hour', # 인증 메일 스팸 방지
     },
 }
 

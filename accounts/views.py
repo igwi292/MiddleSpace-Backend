@@ -23,6 +23,12 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from accounts.models import AuthSession, EmailVerificationToken, OwnerProfile, PasswordResetToken, User
 from accounts.permissions import IsOwner
+from accounts.throttles import (
+    EmailVerificationThrottle,
+    LoginThrottle,
+    PasswordResetThrottle,
+    RefreshThrottle,
+)
 from accounts.serializers import (
     EmailVerificationConfirmSerializer,
     OwnerLoginSerializer,
@@ -125,6 +131,7 @@ class OwnerLoginView(TokenObtainPairView):
     로그인 성공 시 AuthSession 을 새로 생성한다.
     """
     serializer_class = OwnerLoginSerializer
+    throttle_classes = [LoginThrottle]
 
     def post(self, request, *args, **kwargs):
         response = super().post(request, *args, **kwargs)
@@ -165,6 +172,7 @@ class OwnerCookieTokenRefreshView(APIView):
     6. 구 토큰 블랙리스트 등록 (방어 심층)
     """
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [RefreshThrottle]
 
     def post(self, request):
         raw_token = request.COOKIES.get(_COOKIE)
@@ -367,6 +375,7 @@ class PasswordResetRequestView(APIView):
     존재하지 않는 이메일도 동일한 200 응답 (이메일 열거 공격 방지).
     """
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [PasswordResetThrottle]
 
     def post(self, request):
         serializer = PasswordResetRequestSerializer(data=request.data)
@@ -414,6 +423,7 @@ class PasswordResetConfirmView(APIView):
     완료 후 모든 AuthSession 폐기.
     """
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [PasswordResetThrottle]
 
     def post(self, request):
         serializer = PasswordResetConfirmSerializer(data=request.data)
@@ -450,6 +460,7 @@ class EmailVerificationRequestView(APIView):
     로그인된 유저에게 이메일 인증 토큰을 발송한다.
     """
     permission_classes = [permissions.IsAuthenticated, IsOwner]
+    throttle_classes = [EmailVerificationThrottle]
 
     def post(self, request):
         user = request.user
@@ -488,6 +499,7 @@ class EmailVerificationConfirmView(APIView):
     토큰을 검증해 email_verified=True 로 표시한다.
     """
     permission_classes = [permissions.IsAuthenticated, IsOwner]
+    throttle_classes = [EmailVerificationThrottle]
 
     def post(self, request):
         serializer = EmailVerificationConfirmSerializer(data=request.data)
