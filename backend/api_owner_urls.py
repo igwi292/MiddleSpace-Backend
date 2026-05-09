@@ -5,9 +5,8 @@ backend.api_owner_urls
 """
 
 from django.urls import path
-from rest_framework_simplejwt.views import TokenRefreshView
 
-from accounts.views import MeView, OwnerLoginView
+from accounts.views import MeView, OwnerCookieTokenRefreshView, OwnerLoginView, OwnerLogoutView
 from records.owner_views import (
     OwnerMemoryApproveView,
     OwnerMemoryDeleteView,
@@ -21,7 +20,8 @@ from stores.owner_views import OwnerStoreListView
 urlpatterns = [
     # 인증
     path('auth/login', OwnerLoginView.as_view(), name='owner-auth-login'),
-    path('auth/refresh', TokenRefreshView.as_view(), name='owner-auth-refresh'),
+    path('auth/refresh', OwnerCookieTokenRefreshView.as_view(), name='owner-auth-refresh'),
+    path('auth/logout', OwnerLogoutView.as_view(), name='owner-auth-logout'),
     path('me', MeView.as_view(), name='owner-me'),
 
     # 매장

@@ -13,7 +13,7 @@ class IsOwner(permissions.BasePermission):
     visitor 유형 또는 비로그인 시 차단.
     """
 
-    message = 'owner 권한이 필요합니다.'
+    message = '접근 권한이 없습니다.'
 
     def has_permission(self, request, view) -> bool:
         return bool(

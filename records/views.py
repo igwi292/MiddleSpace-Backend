@@ -11,12 +11,13 @@ from django.core.files.storage import default_storage
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from PIL import Image
+# from PIL import Image  # TEMP: Pillow 미설치 환경 — 서버 기동 확인 후 복구
 from rest_framework import generics, permissions, status as http_status
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from accounts.permissions import IsOwner
 from common.grid import cells_within_radius, parse_cells_param
 from records.models import Record, RecordImage
 from records.serializers import (
@@ -195,9 +196,11 @@ class PublicUploadCreateView(APIView):
 
         saved_key = default_storage.save(relative_key, upload)
 
-        upload.seek(0)
-        with Image.open(upload) as img:
-            width, height = img.size
+        # TEMP: Pillow 미설치로 이미지 크기 측정 스킵
+        # upload.seek(0)
+        # with Image.open(upload) as img:
+        #     width, height = img.size
+        width, height = None, None
 
         url = default_storage.url(saved_key)
         if not url.startswith(('http://', 'https://')):
@@ -216,7 +219,7 @@ class PublicUploadCreateView(APIView):
 
 class RecordListView(generics.ListAPIView):
     serializer_class = RecordSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsOwner]
 
     def get_queryset(self):
         status_filter = self.request.query_params.get('status')
@@ -230,7 +233,7 @@ class RecordListView(generics.ListAPIView):
 
 class RecordStatusUpdateView(generics.GenericAPIView):
     serializer_class = RecordStatusUpdateSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, IsOwner]
     lookup_field = 'uuid'
 
     def get_queryset(self):
