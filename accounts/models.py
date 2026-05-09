@@ -2,9 +2,11 @@
 accounts.models
 ───────────────
 사용자 인증 관련 모델.
-- User        : AbstractBaseUser 기반 커스텀 유저 (email 로그인)
-- OwnerProfile: 사장님(owner) 전용 추가 프로필 (1:1)
-- AuthSession : Refresh token 세션 추적 (Rotation + Reuse Detection)
+- User                   : AbstractBaseUser 기반 커스텀 유저 (email 로그인)
+- OwnerProfile           : 사장님(owner) 전용 추가 프로필 (1:1)
+- AuthSession            : Refresh token 세션 추적 (Rotation + Reuse Detection)
+- EmailVerificationToken : 이메일 인증 일회용 토큰
+- PasswordResetToken     : 비밀번호 재설정 일회용 토큰
 """
 
 import uuid
@@ -43,6 +45,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     # === 상태/권한 ===
     is_active = models.BooleanField(default=True)   # False이면 로그인 차단
     is_staff = models.BooleanField(default=False)    # True이면 Django Admin 접근 가능
+
+    # === 이메일 인증 ===
+    email_verified = models.BooleanField(default=False, verbose_name='이메일 인증 여부')
 
     # === 약관 동의 ===
     agreed_to_terms = models.BooleanField(default=False, verbose_name='이용약관 동의')
@@ -141,3 +146,64 @@ class AuthSession(models.Model):
     @property
     def is_active(self) -> bool:
         return self.revoked_at is None and self.expires_at > timezone.now()
+
+
+# ─── 일회용 토큰 공통 베이스 ─────────────────────────────────────────────────
+
+
+class _TokenBase(models.Model):
+    """
+    비밀번호 재설정 / 이메일 인증에 사용하는 일회용 토큰 공통 베이스.
+
+    보안 설계:
+    - 원본 토큰(raw)은 DB에 저장하지 않는다.
+    - SHA-256(raw) 해시값만 저장 → DB 탈취 시 원본 토큰 역산 불가.
+    - 토큰 1회 사용 후 used_at 마킹 (재사용 불가).
+    """
+
+    user = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.CASCADE,
+        verbose_name='유저',
+    )
+    token_hash = models.CharField(
+        max_length=64, unique=True, db_index=True, verbose_name='토큰 해시(SHA-256)',
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='생성일')
+    expires_at = models.DateTimeField(verbose_name='만료일')
+    used_at = models.DateTimeField(null=True, blank=True, verbose_name='사용일')
+
+    class Meta:
+        abstract = True
+
+    @property
+    def is_valid(self) -> bool:
+        return self.used_at is None and self.expires_at > timezone.now()
+
+
+class EmailVerificationToken(_TokenBase):
+    """이메일 인증 토큰. 유효시간 24시간."""
+
+    class Meta:
+        verbose_name = '이메일 인증 토큰'
+        verbose_name_plural = '이메일 인증 토큰'
+        indexes = [
+            models.Index(fields=['user', 'used_at'], name='idx_emailtoken_user_used'),
+        ]
+
+    def __str__(self):
+        return f'{self.user.email} 이메일 인증 [{self.token_hash[:8]}…]'
+
+
+class PasswordResetToken(_TokenBase):
+    """비밀번호 재설정 토큰. 유효시간 1시간."""
+
+    class Meta:
+        verbose_name = '비밀번호 재설정 토큰'
+        verbose_name_plural = '비밀번호 재설정 토큰'
+        indexes = [
+            models.Index(fields=['user', 'used_at'], name='idx_resettoken_user_used'),
+        ]
+
+    def __str__(self):
+        return f'{self.user.email} 비밀번호 재설정 [{self.token_hash[:8]}…]'

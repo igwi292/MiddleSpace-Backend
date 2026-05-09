@@ -215,3 +215,9 @@ OWNER_REFRESH_COOKIE_SAMESITE = 'Lax'
 
 # Custom User Model
 AUTH_USER_MODEL = 'accounts.User'
+
+# ─── 이메일 ───────────────────────────────────────────────────────────────────
+# 개발: 터미널에 메일 내용 출력 (실제 발송 없음)
+# 운영: smtp.EmailBackend + 환경 변수로 교체
+EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+DEFAULT_FROM_EMAIL = 'noreply@bokbuk.app'

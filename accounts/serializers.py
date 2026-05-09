@@ -5,6 +5,8 @@ accounts.serializers
 """
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password as _dj_validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
@@ -75,11 +77,12 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = [
             'uuid', 'email', 'nickname', 'phone', 'user_type',
+            'email_verified',
             'agreed_to_terms', 'agreed_to_privacy', 'agreed_at',
             'owner_profile', 'business_name', 'date_joined',
         ]
         read_only_fields = [
-            'uuid', 'email', 'user_type', 'agreed_at',
+            'uuid', 'email', 'user_type', 'email_verified', 'agreed_at',
             'owner_profile', 'business_name', 'date_joined',
         ]
 
@@ -92,3 +95,39 @@ class OwnerProfileUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = OwnerProfile
         fields = ['business_name', 'business_registration_number']
+
+
+# ─── Phase 4: 비밀번호 변경/재설정 + 이메일 인증 ─────────────────────────────
+
+
+def _validate_new_password(value: str) -> str:
+    """Django AUTH_PASSWORD_VALIDATORS 로 비밀번호 강도를 검증한다."""
+    try:
+        _dj_validate_password(value)
+    except DjangoValidationError as exc:
+        raise serializers.ValidationError(list(exc.messages))
+    return value
+
+
+class PasswordChangeSerializer(serializers.Serializer):
+    current_password = serializers.CharField(write_only=True)
+    new_password = serializers.CharField(write_only=True, min_length=8)
+
+    def validate_new_password(self, value):
+        return _validate_new_password(value)
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    token = serializers.CharField()
+    new_password = serializers.CharField(write_only=True, min_length=8)
+
+    def validate_new_password(self, value):
+        return _validate_new_password(value)
+
+
+class EmailVerificationConfirmSerializer(serializers.Serializer):
+    token = serializers.CharField()

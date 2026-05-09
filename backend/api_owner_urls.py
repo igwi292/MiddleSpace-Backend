@@ -7,11 +7,16 @@ backend.api_owner_urls
 from django.urls import path
 
 from accounts.views import (
+    EmailVerificationConfirmView,
+    EmailVerificationRequestView,
     MeView,
     OwnerCookieTokenRefreshView,
     OwnerLoginView,
     OwnerLogoutAllView,
     OwnerLogoutView,
+    PasswordChangeView,
+    PasswordResetConfirmView,
+    PasswordResetRequestView,
 )
 from records.owner_views import (
     OwnerMemoryApproveView,
@@ -29,6 +34,16 @@ urlpatterns = [
     path('auth/refresh/', OwnerCookieTokenRefreshView.as_view(), name='owner-auth-refresh'),
     path('auth/logout/', OwnerLogoutView.as_view(), name='owner-auth-logout'),
     path('auth/logout-all/', OwnerLogoutAllView.as_view(), name='owner-auth-logout-all'),
+
+    # 비밀번호 변경 / 재설정
+    path('auth/password/change/', PasswordChangeView.as_view(), name='owner-password-change'),
+    path('auth/password/reset/request/', PasswordResetRequestView.as_view(), name='owner-password-reset-request'),
+    path('auth/password/reset/confirm/', PasswordResetConfirmView.as_view(), name='owner-password-reset-confirm'),
+
+    # 이메일 인증
+    path('auth/verify-email/request/', EmailVerificationRequestView.as_view(), name='owner-verify-email-request'),
+    path('auth/verify-email/confirm/', EmailVerificationConfirmView.as_view(), name='owner-verify-email-confirm'),
+
     path('me/', MeView.as_view(), name='owner-me'),
 
     # 매장 - 여기도 끝에 / 추가

@@ -5,9 +5,13 @@ accounts.views
 """
 
 import base64
+import hashlib
 import json
+import secrets
+from datetime import timedelta
 
 from django.conf import settings
+from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import generics, permissions, status as http_status
@@ -17,11 +21,15 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from accounts.models import AuthSession, OwnerProfile, User
+from accounts.models import AuthSession, EmailVerificationToken, OwnerProfile, PasswordResetToken, User
 from accounts.permissions import IsOwner
 from accounts.serializers import (
+    EmailVerificationConfirmSerializer,
     OwnerLoginSerializer,
     OwnerProfileUpdateSerializer,
+    PasswordChangeSerializer,
+    PasswordResetConfirmSerializer,
+    PasswordResetRequestSerializer,
     RegisterSerializer,
     UserSerializer,
 )
@@ -34,6 +42,9 @@ _COOKIE_SAMESITE = settings.OWNER_REFRESH_COOKIE_SAMESITE
 _REFRESH_MAX_AGE = int(settings.SIMPLE_JWT['REFRESH_TOKEN_LIFETIME'].total_seconds())
 _REFRESH_LIFETIME = settings.SIMPLE_JWT['REFRESH_TOKEN_LIFETIME']
 _USER_ID_CLAIM = settings.SIMPLE_JWT.get('USER_ID_CLAIM', 'user_id')
+
+_PASSWORD_RESET_TTL = timedelta(hours=1)
+_EMAIL_VERIFY_TTL = timedelta(hours=24)
 
 
 # ─── 쿠키 헬퍼 ────────────────────────────────────────────────────────────────
@@ -79,6 +90,26 @@ def _extract_jti(raw_token: str) -> str | None:
         return str(payload.get('jti', '')) or None
     except Exception:
         return None
+
+
+# ─── 일회용 토큰 헬퍼 ─────────────────────────────────────────────────────────
+
+def _hash_token(raw: str) -> str:
+    """원본 토큰을 SHA-256 으로 해시한다. DB에는 해시만 저장."""
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _make_token() -> tuple[str, str]:
+    """(raw_token, token_hash) 쌍을 반환한다."""
+    raw = secrets.token_urlsafe(32)
+    return raw, _hash_token(raw)
+
+
+def _revoke_all_sessions(user) -> int:
+    """유저의 모든 활성 AuthSession 을 즉시 폐기한다. 비밀번호 변경/재설정 시 호출."""
+    return AuthSession.objects.filter(
+        user=user, revoked_at__isnull=True,
+    ).update(revoked_at=timezone.now())
 
 
 # ─── 인증 뷰 ──────────────────────────────────────────────────────────────────
@@ -295,6 +326,195 @@ class DashboardStatsView(APIView):
             'monthly_new_stores': stores_qs.filter(created_at__gte=month_start).count(),
             'monthly_new_records': records_qs.filter(created_at__gte=month_start).count(),
         })
+
+
+# ─── Phase 4: 비밀번호 변경/재설정 + 이메일 인증 ─────────────────────────────
+
+
+class PasswordChangeView(APIView):
+    """
+    POST /api/v1/owner/auth/password/change/
+    로그인 상태에서 현재 비밀번호 확인 후 변경.
+    완료 후 모든 AuthSession 폐기 (현재 기기 포함).
+    """
+    permission_classes = [permissions.IsAuthenticated, IsOwner]
+
+    def post(self, request):
+        serializer = PasswordChangeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        user = request.user
+        if not user.check_password(serializer.validated_data['current_password']):
+            return Response(
+                {'detail': '현재 비밀번호가 올바르지 않습니다.'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        user.set_password(serializer.validated_data['new_password'])
+        user.save(update_fields=['password'])
+
+        _revoke_all_sessions(user)
+
+        response = Response({'detail': '비밀번호가 변경되었습니다. 다시 로그인해 주세요.'})
+        _delete_refresh_cookie(response)
+        return response
+
+
+class PasswordResetRequestView(APIView):
+    """
+    POST /api/v1/owner/auth/password/reset/request/
+    이메일 주소로 비밀번호 재설정 토큰을 발송한다.
+    존재하지 않는 이메일도 동일한 200 응답 (이메일 열거 공격 방지).
+    """
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        serializer = PasswordResetRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        email = serializer.validated_data['email']
+        try:
+            user = User.objects.get(email=email, user_type=User.UserType.OWNER, is_active=True)
+        except User.DoesNotExist:
+            # 이메일 존재 여부를 노출하지 않는다
+            return Response({'detail': '입력한 이메일로 안내 메일을 발송했습니다.'})
+
+        # 기존 미사용 토큰 무효화 후 새 토큰 발급
+        PasswordResetToken.objects.filter(user=user, used_at__isnull=True).update(
+            used_at=timezone.now(),
+        )
+        raw, token_hash = _make_token()
+        PasswordResetToken.objects.create(
+            user=user,
+            token_hash=token_hash,
+            expires_at=timezone.now() + _PASSWORD_RESET_TTL,
+        )
+
+        send_mail(
+            subject='[복북] 비밀번호 재설정 안내',
+            message=(
+                f'안녕하세요, {user.nickname or user.email}님.\n\n'
+                f'아래 토큰을 사용해 비밀번호를 재설정하세요.\n\n'
+                f'토큰: {raw}\n\n'
+                f'유효 시간: 1시간\n\n'
+                f'본인이 요청하지 않은 경우 이 메일을 무시하세요.'
+            ),
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[email],
+            fail_silently=False,
+        )
+
+        return Response({'detail': '입력한 이메일로 안내 메일을 발송했습니다.'})
+
+
+class PasswordResetConfirmView(APIView):
+    """
+    POST /api/v1/owner/auth/password/reset/confirm/
+    토큰과 새 비밀번호를 받아 재설정을 완료한다.
+    완료 후 모든 AuthSession 폐기.
+    """
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        serializer = PasswordResetConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        token_hash = _hash_token(serializer.validated_data['token'])
+        try:
+            token_obj = PasswordResetToken.objects.select_related('user').get(
+                token_hash=token_hash,
+                used_at__isnull=True,
+                expires_at__gt=timezone.now(),
+            )
+        except PasswordResetToken.DoesNotExist:
+            return Response(
+                {'detail': '유효하지 않거나 만료된 토큰입니다.'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        user = token_obj.user
+        user.set_password(serializer.validated_data['new_password'])
+        user.save(update_fields=['password'])
+
+        token_obj.used_at = timezone.now()
+        token_obj.save(update_fields=['used_at'])
+
+        _revoke_all_sessions(user)
+
+        return Response({'detail': '비밀번호가 재설정되었습니다. 새 비밀번호로 로그인해 주세요.'})
+
+
+class EmailVerificationRequestView(APIView):
+    """
+    POST /api/v1/owner/auth/verify-email/request/
+    로그인된 유저에게 이메일 인증 토큰을 발송한다.
+    """
+    permission_classes = [permissions.IsAuthenticated, IsOwner]
+
+    def post(self, request):
+        user = request.user
+        if user.email_verified:
+            return Response({'detail': '이미 인증된 이메일입니다.'})
+
+        EmailVerificationToken.objects.filter(user=user, used_at__isnull=True).update(
+            used_at=timezone.now(),
+        )
+        raw, token_hash = _make_token()
+        EmailVerificationToken.objects.create(
+            user=user,
+            token_hash=token_hash,
+            expires_at=timezone.now() + _EMAIL_VERIFY_TTL,
+        )
+
+        send_mail(
+            subject='[복북] 이메일 인증 안내',
+            message=(
+                f'안녕하세요, {user.nickname or user.email}님.\n\n'
+                f'아래 토큰으로 이메일을 인증해 주세요.\n\n'
+                f'토큰: {raw}\n\n'
+                f'유효 시간: 24시간'
+            ),
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[user.email],
+            fail_silently=False,
+        )
+
+        return Response({'detail': '인증 메일이 발송되었습니다.'})
+
+
+class EmailVerificationConfirmView(APIView):
+    """
+    POST /api/v1/owner/auth/verify-email/confirm/
+    토큰을 검증해 email_verified=True 로 표시한다.
+    """
+    permission_classes = [permissions.IsAuthenticated, IsOwner]
+
+    def post(self, request):
+        serializer = EmailVerificationConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        token_hash = _hash_token(serializer.validated_data['token'])
+        try:
+            token_obj = EmailVerificationToken.objects.select_related('user').get(
+                token_hash=token_hash,
+                user=request.user,
+                used_at__isnull=True,
+                expires_at__gt=timezone.now(),
+            )
+        except EmailVerificationToken.DoesNotExist:
+            return Response(
+                {'detail': '유효하지 않거나 만료된 토큰입니다.'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        user = token_obj.user
+        user.email_verified = True
+        user.save(update_fields=['email_verified'])
+
+        token_obj.used_at = timezone.now()
+        token_obj.save(update_fields=['used_at'])
+
+        return Response({'detail': '이메일 인증이 완료되었습니다.'})
 
 
 # ─── 레거시 경로 deprecation ──────────────────────────────────────────────────
