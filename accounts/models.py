@@ -2,14 +2,16 @@
 accounts.models
 ───────────────
 사용자 인증 관련 모델.
-- User : AbstractBaseUser 기반 커스텀 유저 (email 로그인)
-- OwnerProfile : 사장님(owner) 전용 추가 프로필 (1:1)
+- User        : AbstractBaseUser 기반 커스텀 유저 (email 로그인)
+- OwnerProfile: 사장님(owner) 전용 추가 프로필 (1:1)
+- AuthSession : Refresh token 세션 추적 (Rotation + Reuse Detection)
 """
 
 import uuid
 
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
 from django.db import models
+from django.utils import timezone
 
 from accounts.managers import CustomUserManager
 
@@ -92,3 +94,50 @@ class OwnerProfile(models.Model):
 
     def __str__(self):
         return f'{self.user.email} 프로필'
+
+
+class AuthSession(models.Model):
+    """
+    Refresh token 발급 단위 세션.
+
+    Rotation 흐름:
+      로그인 → AuthSession(jti=A) 생성
+      갱신   → AuthSession(jti=A).revoked_at=now, AuthSession(jti=B, previous_jti=A) 생성
+      재갱신 → AuthSession(jti=B).revoked_at=now, AuthSession(jti=C, previous_jti=B) 생성
+
+    Reuse Detection:
+      이미 revoked_at 이 찍힌 jti 가 refresh 요청으로 들어오면
+      → 해당 user 의 모든 활성 세션을 즉시 폐기
+    """
+
+    user = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.CASCADE,
+        related_name='auth_sessions',
+        verbose_name='유저',
+    )
+    # JWT JTI (uuid4 문자열, 36자)
+    jti = models.CharField(max_length=36, unique=True, db_index=True, verbose_name='JTI')
+    # 이 세션을 만들 때 폐기한 직전 JTI (로그인 첫 세션은 빈 문자열)
+    previous_jti = models.CharField(max_length=36, blank=True, default='', verbose_name='이전 JTI')
+
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='생성일')
+    last_used_at = models.DateTimeField(null=True, blank=True, verbose_name='마지막 사용일')
+    expires_at = models.DateTimeField(verbose_name='만료일')
+    revoked_at = models.DateTimeField(null=True, blank=True, verbose_name='폐기일')
+
+    class Meta:
+        verbose_name = '인증 세션'
+        verbose_name_plural = '인증 세션'
+        indexes = [
+            # 특정 유저의 활성 세션 목록 조회 (logout-all 등)
+            models.Index(fields=['user', 'revoked_at'], name='idx_authsession_user_revoked'),
+        ]
+
+    def __str__(self):
+        state = '활성' if self.is_active else '폐기'
+        return f'{self.user.email} | {self.jti[:8]}… [{state}]'
+
+    @property
+    def is_active(self) -> bool:
+        return self.revoked_at is None and self.expires_at > timezone.now()

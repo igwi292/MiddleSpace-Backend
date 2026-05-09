@@ -6,7 +6,13 @@ backend.api_owner_urls
 
 from django.urls import path
 
-from accounts.views import MeView, OwnerCookieTokenRefreshView, OwnerLoginView, OwnerLogoutView
+from accounts.views import (
+    MeView,
+    OwnerCookieTokenRefreshView,
+    OwnerLoginView,
+    OwnerLogoutAllView,
+    OwnerLogoutView,
+)
 from records.owner_views import (
     OwnerMemoryApproveView,
     OwnerMemoryDeleteView,
@@ -22,6 +28,7 @@ urlpatterns = [
     path('auth/login/', OwnerLoginView.as_view(), name='owner-auth-login'),
     path('auth/refresh/', OwnerCookieTokenRefreshView.as_view(), name='owner-auth-refresh'),
     path('auth/logout/', OwnerLogoutView.as_view(), name='owner-auth-logout'),
+    path('auth/logout-all/', OwnerLogoutAllView.as_view(), name='owner-auth-logout-all'),
     path('me/', MeView.as_view(), name='owner-me'),
 
     # 매장 - 여기도 끝에 / 추가
