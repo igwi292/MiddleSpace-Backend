@@ -197,6 +197,10 @@ class LegacyOwnerLoginView(_DeprecatedMixin, OwnerLoginView):
 
 
 class LegacyTokenRefreshView(_DeprecatedMixin, TokenRefreshView):
+    # ⚠ 보안 갭: request body 로 refresh 토큰을 받으므로 XSS 시 탈취 가능.
+    # 신규 엔드포인트(/api/v1/owner/auth/refresh/)는 HttpOnly 쿠키를 사용.
+    # 쿠키 path 가 /api/v1/owner/auth 로 제한되어 있어 이 경로에서 쿠키 수신 불가.
+    # Phase 2 액션: OWNER_REFRESH_COOKIE_PATH 를 /api/ 로 확장하거나 이 엔드포인트 제거.
     pass
 
 

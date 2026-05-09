@@ -17,7 +17,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from accounts.permissions import IsOwner
+from accounts.permissions import IsOwner, IsRecordStoreOwner
 from common.grid import cells_within_radius, parse_cells_param
 from records.models import Record, RecordImage
 from records.serializers import (
@@ -233,11 +233,12 @@ class RecordListView(generics.ListAPIView):
 
 class RecordStatusUpdateView(generics.GenericAPIView):
     serializer_class = RecordStatusUpdateSerializer
-    permission_classes = [permissions.IsAuthenticated, IsOwner]
+    permission_classes = [permissions.IsAuthenticated, IsOwner, IsRecordStoreOwner]
     lookup_field = 'uuid'
 
     def get_queryset(self):
-        return Record.all_objects.filter(store__owner=self.request.user)
+        # select_related('store') 필수 — IsRecordStoreOwner.has_object_permission 이 obj.store.owner_id 참조
+        return Record.all_objects.filter(store__owner=self.request.user).select_related('store')
 
     def patch(self, request, uuid):
         record = self.get_object()
