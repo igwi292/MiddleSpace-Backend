@@ -80,3 +80,19 @@ class EmailVerificationThrottle(SimpleRateThrottle):
             'scope': self.scope,
             'ident': ident,
         }
+
+
+class RegisterThrottle(SimpleRateThrottle):
+    """
+    회원가입 요청 남용 방지 — IP 기반.
+    동일 IP에서 짧은 시간 내 대량 가입 시도(크레덴셜 스터핑 전단계)를 차단한다.
+    rate: settings DEFAULT_THROTTLE_RATES['register']
+    """
+
+    scope = 'register'
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {
+            'scope': self.scope,
+            'ident': self.get_ident(request),
+        }

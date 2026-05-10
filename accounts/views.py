@@ -19,7 +19,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from rest_framework_simplejwt.views import TokenObtainPairView
 
 from accounts.models import AuthEvent, AuthSession, EmailVerificationToken, OwnerProfile, PasswordResetToken, User
 from accounts.permissions import IsOwner
@@ -28,6 +28,7 @@ from accounts.throttles import (
     LoginThrottle,
     PasswordResetThrottle,
     RefreshThrottle,
+    RegisterThrottle,
 )
 from accounts.serializers import (
     EmailVerificationConfirmSerializer,
@@ -335,6 +336,7 @@ class RegisterView(generics.CreateAPIView):
     """
     serializer_class = RegisterSerializer
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [RegisterThrottle]
 
     def perform_create(self, serializer):
         user = serializer.save(user_type='owner', email_verified=False)
@@ -623,14 +625,6 @@ class _DeprecatedMixin:
 
 
 class LegacyOwnerLoginView(_DeprecatedMixin, OwnerLoginView):
-    pass
-
-
-class LegacyTokenRefreshView(_DeprecatedMixin, TokenRefreshView):
-    # ⚠ 보안 갭: request body 로 refresh 토큰을 받으므로 XSS 시 탈취 가능.
-    # 신규 엔드포인트(/api/v1/owner/auth/refresh/)는 HttpOnly 쿠키를 사용.
-    # 쿠키 path 가 /api/v1/owner/auth 로 제한되어 있어 이 경로에서 쿠키 수신 불가.
-    # Phase 2 액션: OWNER_REFRESH_COOKIE_PATH 를 /api/ 로 확장하거나 이 엔드포인트 제거.
     pass
 
 

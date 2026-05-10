@@ -178,6 +178,7 @@ REST_FRAMEWORK = {
         'token_refresh': '30/minute',
         'password_reset': '3/hour',
         'email_verification': '3/hour',
+        'register': '5/hour',
     },
 }
 

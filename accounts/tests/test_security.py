@@ -277,10 +277,17 @@ class RegisterApiTests(_ThrottleResetMixin, APITestCase):
 
     REGISTER_URL = '/api/v1/owner/auth/register/'
 
-    def _register(self, email='new@example.com', password='StrongPass123!', nickname='새사장'):
+    def _register(self, email='new@example.com', password='StrongPass123!', nickname='새사장',
+                  agreed_to_terms=True, agreed_to_privacy=True):
         return self.client.post(
             self.REGISTER_URL,
-            {'email': email, 'password': password, 'nickname': nickname},
+            {
+                'email': email,
+                'password': password,
+                'nickname': nickname,
+                'agreed_to_terms': agreed_to_terms,
+                'agreed_to_privacy': agreed_to_privacy,
+            },
             format='json',
         )
 
@@ -330,3 +337,21 @@ class RegisterApiTests(_ThrottleResetMixin, APITestCase):
     def test_register_short_password_rejected(self):
         res = self._register(password='short')
         self.assertEqual(res.status_code, http_status.HTTP_400_BAD_REQUEST)
+
+    def test_register_without_terms_rejected(self):
+        """이용약관 미동의 시 400을 반환해야 한다."""
+        res = self._register(email='noterms@example.com', agreed_to_terms=False)
+        self.assertEqual(res.status_code, http_status.HTTP_400_BAD_REQUEST)
+
+    def test_register_without_privacy_rejected(self):
+        """개인정보 처리방침 미동의 시 400을 반환해야 한다."""
+        res = self._register(email='noprivacy@example.com', agreed_to_privacy=False)
+        self.assertEqual(res.status_code, http_status.HTTP_400_BAD_REQUEST)
+
+    def test_register_stores_agreed_at(self):
+        """가입 완료 후 agreed_at 이 기록돼야 한다."""
+        self._register(email='agreed_at@example.com')
+        user = User.objects.get(email='agreed_at@example.com')
+        self.assertIsNotNone(user.agreed_at)
+        self.assertTrue(user.agreed_to_terms)
+        self.assertTrue(user.agreed_to_privacy)

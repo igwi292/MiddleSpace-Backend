@@ -49,15 +49,33 @@ class OwnerLoginSerializer(TokenObtainPairSerializer):
 
 class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=8)
+    agreed_to_terms = serializers.BooleanField(write_only=True)
+    agreed_to_privacy = serializers.BooleanField(write_only=True)
 
     class Meta:
         model = User
-        fields = ['email', 'password', 'nickname', 'phone']
+        fields = ['email', 'password', 'nickname', 'phone', 'agreed_to_terms', 'agreed_to_privacy']
+
+    def validate_agreed_to_terms(self, value):
+        if not value:
+            raise serializers.ValidationError('서비스 이용약관에 동의해야 합니다.')
+        return value
+
+    def validate_agreed_to_privacy(self, value):
+        if not value:
+            raise serializers.ValidationError('개인정보 처리방침에 동의해야 합니다.')
+        return value
 
     def create(self, validated_data):
+        from django.utils import timezone
+        validated_data.pop('agreed_to_terms')
+        validated_data.pop('agreed_to_privacy')
         password = validated_data.pop('password')
         user = User(**validated_data)
         user.set_password(password)
+        user.agreed_to_terms = True
+        user.agreed_to_privacy = True
+        user.agreed_at = timezone.now()
         user.save()
         return user
 

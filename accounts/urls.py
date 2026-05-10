@@ -14,13 +14,11 @@ from .views import (
     LegacyOwnerLoginView,
     LegacyOwnerProfileView,
     LegacyRegisterView,
-    LegacyTokenRefreshView,
 )
 
 urlpatterns = [
     path('register/', LegacyRegisterView.as_view(), name='register'),
     path('login/', LegacyOwnerLoginView.as_view(), name='token_obtain_pair'),
-    path('token/refresh/', LegacyTokenRefreshView.as_view(), name='token_refresh'),
     path('me/', LegacyMeView.as_view(), name='me'),
     path('me/profile/', LegacyOwnerProfileView.as_view(), name='owner-profile'),
     path('dashboard/stats/', LegacyDashboardStatsView.as_view(), name='dashboard-stats'),

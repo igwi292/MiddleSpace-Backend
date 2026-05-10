@@ -308,10 +308,3 @@ class LegacyEndpointSecurityTests(_ThrottleResetMixin, APITestCase):
     def test_dashboard_stats_has_deprecation_header(self):
         self._assert_deprecated('get', '/api/accounts/dashboard/stats/')
 
-    def test_token_refresh_has_deprecation_header(self):
-        login_res = self.client.post('/api/accounts/login/', {
-            'email': self.owner.email, 'password': 'secret-pw-1234',
-        }, format='json')
-        self.client.cookies['owner_refresh'] = login_res.cookies['owner_refresh'].value
-        res = self.client.post('/api/accounts/token/refresh/', format='json')
-        self.assertEqual(res.get('Deprecation'), 'true')

@@ -38,6 +38,10 @@ CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS')
 # HTTP → HTTPS 강제 리디렉션 (nginx/LB가 처리하면 False 로 설정 가능)
 SECURE_SSL_REDIRECT = env.bool('SECURE_SSL_REDIRECT', default=True)
 
+# nginx/LB가 HTTPS를 종료하는 경우 X-Forwarded-Proto 헤더로 HTTPS 여부를 판단한다.
+# SECURE_SSL_REDIRECT=False 로 설정해도 이 헤더 없이는 리디렉션 루프가 발생할 수 있다.
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
 # HSTS: 2년 (preload list 등록 요건 충족)
 SECURE_HSTS_SECONDS = 63072000
 SECURE_HSTS_INCLUDE_SUBDOMAINS = True
