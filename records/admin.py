@@ -7,7 +7,7 @@ N+1 방지를 위해 list_select_related / inline 사용.
 
 from django.contrib import admin
 
-from records.models import Record, RecordImage
+from records.models import Record, RecordImage, RecordReport
 
 
 class RecordImageInline(admin.TabularInline):
@@ -71,3 +71,11 @@ class RecordImageAdmin(admin.ModelAdmin):
     list_select_related = ('record',)
     readonly_fields = ('object_key', 'created_at', 'updated_at')
     search_fields = ('record__content', 'object_key')
+
+
+@admin.register(RecordReport)
+class RecordReportAdmin(admin.ModelAdmin):
+    list_display = ('id', 'record', 'reason', 'created_at')
+    list_select_related = ('record',)
+    readonly_fields = ('created_at', 'updated_at')
+    search_fields = ('record__content', 'reason')

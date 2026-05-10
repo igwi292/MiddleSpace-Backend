@@ -7,6 +7,7 @@ records.owner_views
 스코핑: 항상 store__owner=request.user 로 필터 → 다른 owner 메모 접근 시 404.
 """
 
+from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import permissions, status as http_status
@@ -39,6 +40,7 @@ class OwnerStoreMemoryListView(APIView):
             Record.objects.filter(store=store)
             .select_related('store')
             .prefetch_related('images')
+            .annotate(report_count=Count('reports'))
             .order_by('-created_at')
         )
         status_param = request.query_params.get('status')

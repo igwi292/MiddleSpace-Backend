@@ -193,6 +193,7 @@ REST_FRAMEWORK = {
     'PAGE_SIZE': 20,
     'DEFAULT_THROTTLE_RATES': {
         'memory_create': '30/minute',
+        'memory_report': '30/minute',
         'public_upload': '30/minute',
     },
 }

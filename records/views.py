@@ -8,7 +8,7 @@ import os
 import uuid as uuid_lib
 
 from django.core.files.storage import default_storage
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from PIL import Image
@@ -18,9 +18,10 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from common.grid import cells_within_radius, parse_cells_param
-from records.models import Record, RecordImage
+from records.models import Record, RecordImage, RecordReport
 from records.serializers import (
     PublicMemoryCreateSerializer,
+    PublicMemoryReportSerializer,
     PublicMemorySerializer,
     PublicUploadInputSerializer,
     RecordSerializer,
@@ -214,13 +215,43 @@ class PublicUploadCreateView(APIView):
         )
 
 
+class PublicMemoryReportCreateView(APIView):
+    """
+    POST /api/v1/public/memories/{uuid}/reports
+    공개 중인 메모만 신고 가능하다.
+    """
+
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'memory_report'
+
+    def post(self, request, uuid):
+        record = get_object_or_404(
+            Record.objects.visible().filter(store__is_active=True),
+            uuid=uuid,
+        )
+        serializer = PublicMemoryReportSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        RecordReport.objects.create(
+            record=record,
+            reason=serializer.validated_data.get('reason', ''),
+        )
+        return Response({'ok': True}, status=http_status.HTTP_201_CREATED)
+
+
 class RecordListView(generics.ListAPIView):
     serializer_class = RecordSerializer
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
         status_filter = self.request.query_params.get('status')
-        qs = Record.all_objects.filter(store__owner=self.request.user).select_related('store')
+        qs = (
+            Record.all_objects
+            .filter(store__owner=self.request.user)
+            .select_related('store')
+            .annotate(report_count=Count('reports'))
+        )
         if status_filter == 'deleted':
             return qs.filter(is_deleted=True)
         if status_filter:

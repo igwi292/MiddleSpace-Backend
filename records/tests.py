@@ -15,7 +15,7 @@ from PIL import Image
 from rest_framework import status as http_status
 from rest_framework.test import APITestCase
 
-from records.models import Record, RecordImage
+from records.models import Record, RecordImage, RecordReport
 from stores.models import Store
 
 User = get_user_model()
@@ -430,6 +430,70 @@ class PublicMemoryCreateAPITests(APITestCase):
 
 
 # ─────────────────────────────────────────────────
+# POST /api/v1/public/memories/{uuid}/reports
+# ─────────────────────────────────────────────────
+
+
+class PublicMemoryReportAPITests(APITestCase):
+    def setUp(self):
+        self.owner = make_owner()
+        self.store = make_store_with_grid(
+            self.owner, slug='report-store', require_approval=False,
+        )
+        self.memory = Record.objects.create(
+            store=self.store,
+            content='신고 대상',
+            latitude=37.5562,
+            longitude=126.9230,
+        )
+
+    def _url(self, memory=None):
+        return reverse('public-memory-report', args=[memory or self.memory.uuid])
+
+    def test_creates_report_for_visible_memory(self):
+        res = self.client.post(
+            self._url(),
+            {'reason': '부적절한 내용'},
+            format='json',
+        )
+        self.assertEqual(res.status_code, http_status.HTTP_201_CREATED)
+        self.assertEqual(res.json(), {'ok': True})
+        report = RecordReport.objects.get(record=self.memory)
+        self.assertEqual(report.reason, '부적절한 내용')
+
+    def test_reason_is_optional(self):
+        res = self.client.post(self._url(), {}, format='json')
+        self.assertEqual(res.status_code, http_status.HTTP_201_CREATED)
+        self.assertEqual(RecordReport.objects.get(record=self.memory).reason, '')
+
+    def test_pending_memory_returns_404(self):
+        self.memory.status = Record.Status.PENDING
+        self.memory.save(update_fields=['status', 'updated_at'])
+        res = self.client.post(self._url(), {'reason': 'x'}, format='json')
+        self.assertEqual(res.status_code, 404)
+        self.assertEqual(RecordReport.objects.count(), 0)
+
+    def test_inactive_store_returns_404(self):
+        Store.objects.filter(pk=self.store.pk).update(is_active=False)
+        res = self.client.post(self._url(), {'reason': 'x'}, format='json')
+        self.assertEqual(res.status_code, 404)
+        self.assertEqual(RecordReport.objects.count(), 0)
+
+    def test_unknown_memory_returns_404(self):
+        res = self.client.post(
+            reverse('public-memory-report', args=['00000000-0000-0000-0000-000000000000']),
+            {'reason': 'x'},
+            format='json',
+        )
+        self.assertEqual(res.status_code, 404)
+
+    def test_reason_too_long_returns_400(self):
+        res = self.client.post(self._url(), {'reason': 'x' * 201}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('reason', res.json())
+
+
+# ─────────────────────────────────────────────────
 # POST /api/v1/public/uploads
 # ─────────────────────────────────────────────────
 
@@ -595,10 +659,22 @@ class OwnerStoreMemoryListAPITests(APITestCase):
             self._url(), HTTP_AUTHORIZATION=auth_header_for(self.client, self.owner),
         )
         item = res.json()['items'][0]
-        # public 필드 + status / is_deleted / updated_at 추가
+        # public 필드 + status / report_count / is_deleted / updated_at 추가
         self.assertIn('status', item)
+        self.assertIn('report_count', item)
         self.assertIn('is_deleted', item)
         self.assertIn('updated_at', item)
+
+    def test_response_includes_report_count(self):
+        RecordReport.objects.create(record=self.m_pending, reason='one')
+        RecordReport.objects.create(record=self.m_pending, reason='two')
+        res = self.client.get(
+            self._url() + '?status=PENDING',
+            HTTP_AUTHORIZATION=auth_header_for(self.client, self.owner),
+        )
+        item = res.json()['items'][0]
+        self.assertEqual(item['id'], str(self.m_pending.uuid))
+        self.assertEqual(item['report_count'], 2)
 
 
 class OwnerMemoryActionTests(APITestCase):
