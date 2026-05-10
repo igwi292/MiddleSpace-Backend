@@ -10,6 +10,7 @@ from accounts.views import (
     EmailVerificationConfirmView,
     EmailVerificationRequestView,
     MeView,
+    OwnerAccountView,
     OwnerCookieTokenRefreshView,
     OwnerLoginView,
     OwnerLogoutAllView,
@@ -47,6 +48,7 @@ urlpatterns = [
     path('auth/verify-email/confirm/', EmailVerificationConfirmView.as_view(), name='owner-verify-email-confirm'),
 
     path('me/', MeView.as_view(), name='owner-me'),
+    path('account/', OwnerAccountView.as_view(), name='owner-account'),
 
     # 매장 - 여기도 끝에 / 추가
     path('stores/', OwnerStoreListView.as_view(), name='owner-store-list'),

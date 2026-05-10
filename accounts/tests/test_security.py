@@ -320,6 +320,36 @@ class RegisterApiTests(_ThrottleResetMixin, APITestCase):
             EmailVerificationToken.objects.filter(user=user, used_at__isnull=True).exists()
         )
 
+    def test_public_email_verification_confirm_succeeds(self):
+        """가입 직후 이메일 토큰은 로그인 없이 검증할 수 있어야 한다."""
+        self._register(email='confirm_public@example.com')
+        raw_token = mail.outbox[0].body.split('토큰: ')[1].split('\n')[0].strip()
+
+        res = self.client.post(
+            reverse('owner-verify-email-confirm'),
+            {'token': raw_token},
+            format='json',
+        )
+
+        self.assertEqual(res.status_code, http_status.HTTP_200_OK)
+        user = User.objects.get(email='confirm_public@example.com')
+        self.assertTrue(user.email_verified)
+
+    def test_public_email_verification_request_by_email(self):
+        """미로그인 상태에서도 email body로 인증 메일 재발송을 요청할 수 있다."""
+        self._register(email='resend_public@example.com')
+        mail.outbox.clear()
+
+        res = self.client.post(
+            reverse('owner-verify-email-request'),
+            {'email': 'resend_public@example.com'},
+            format='json',
+        )
+
+        self.assertEqual(res.status_code, http_status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('resend_public@example.com', mail.outbox[0].to)
+
     def test_register_logs_auth_event(self):
         self._register(email='event_log@example.com')
         user = User.objects.get(email='event_log@example.com')

@@ -32,6 +32,7 @@ from accounts.throttles import (
 )
 from accounts.serializers import (
     EmailVerificationConfirmSerializer,
+    EmailVerificationRequestSerializer,
     OwnerLoginSerializer,
     OwnerProfileUpdateSerializer,
     PasswordChangeSerializer,
@@ -382,6 +383,25 @@ class MeView(generics.RetrieveUpdateAPIView):
         return self.request.user
 
 
+class OwnerAccountView(APIView):
+    """
+    DELETE /api/v1/owner/account/
+    현재 owner 계정을 비활성화하고 모든 세션을 폐기한다.
+    """
+    permission_classes = [permissions.IsAuthenticated, IsOwner]
+
+    def delete(self, request):
+        user = request.user
+        _revoke_all_sessions(user)
+        user.is_active = False
+        user.save(update_fields=['is_active'])
+        _log_event(request, AuthEvent.EventType.LOGOUT_ALL, user=user, account_deactivated=True)
+
+        response = Response(status=http_status.HTTP_204_NO_CONTENT)
+        _delete_refresh_cookie(response)
+        return response
+
+
 class OwnerProfileView(generics.RetrieveUpdateAPIView):
     serializer_class = OwnerProfileUpdateSerializer
     permission_classes = [permissions.IsAuthenticated, IsOwner]
@@ -535,15 +555,33 @@ class PasswordResetConfirmView(APIView):
 class EmailVerificationRequestView(APIView):
     """
     POST /api/v1/owner/auth/verify-email/request/
-    로그인된 유저에게 이메일 인증 토큰을 발송한다.
+    로그인된 유저 또는 email body를 기준으로 이메일 인증 토큰을 발송한다.
     """
-    permission_classes = [permissions.IsAuthenticated, IsOwner]
+    permission_classes = [permissions.AllowAny]
     throttle_classes = [EmailVerificationThrottle]
 
     def post(self, request):
-        user = request.user
+        if request.user and request.user.is_authenticated:
+            if request.user.user_type != User.UserType.OWNER:
+                return Response(
+                    {'detail': 'owner 계정만 사용할 수 있습니다.'},
+                    status=http_status.HTTP_403_FORBIDDEN,
+                )
+            user = request.user
+        else:
+            serializer = EmailVerificationRequestSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            email = serializer.validated_data.get('email')
+            user = User.objects.filter(
+                email=email,
+                user_type=User.UserType.OWNER,
+                is_active=True,
+            ).first()
+            if user is None:
+                return Response({'detail': '인증 메일이 발송되었습니다.'})
+
         if user.email_verified:
-            return Response({'detail': '이미 인증된 이메일입니다.'})
+            return Response({'detail': '인증 메일이 발송되었습니다.'})
 
         EmailVerificationToken.objects.filter(user=user, used_at__isnull=True).update(
             used_at=timezone.now(),
@@ -576,7 +614,7 @@ class EmailVerificationConfirmView(APIView):
     POST /api/v1/owner/auth/verify-email/confirm/
     토큰을 검증해 email_verified=True 로 표시한다.
     """
-    permission_classes = [permissions.IsAuthenticated, IsOwner]
+    permission_classes = [permissions.AllowAny]
     throttle_classes = [EmailVerificationThrottle]
 
     def post(self, request):
@@ -587,7 +625,6 @@ class EmailVerificationConfirmView(APIView):
         try:
             token_obj = EmailVerificationToken.objects.select_related('user').get(
                 token_hash=token_hash,
-                user=request.user,
                 used_at__isnull=True,
                 expires_at__gt=timezone.now(),
             )
@@ -598,6 +635,11 @@ class EmailVerificationConfirmView(APIView):
             )
 
         user = token_obj.user
+        if user.user_type != User.UserType.OWNER or not user.is_active:
+            return Response(
+                {'detail': '유효하지 않거나 만료된 토큰입니다.'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
         user.email_verified = True
         user.save(update_fields=['email_verified'])
 

@@ -10,6 +10,8 @@ from django.urls import reverse
 from rest_framework import status as http_status
 from rest_framework.test import APITestCase
 
+from accounts.models import AuthSession
+
 User = get_user_model()
 
 
@@ -218,6 +220,49 @@ class OwnerLogoutTests(_ThrottleResetMixin, APITestCase):
         self.assertEqual(res.status_code, 403)
 
 
+class OwnerAccountDeleteTests(_ThrottleResetMixin, APITestCase):
+    """계정 비활성화: 현재 owner 세션 폐기 + 쿠키 삭제."""
+
+    URL = reverse('owner-account')
+
+    def setUp(self):
+        super().setUp()
+        self.owner = make_owner(email='delete-me@example.com')
+        login_res = _do_login(self.client, self.owner)
+        self.access = login_res.json()['access']
+        self.refresh_cookie = login_res.cookies['owner_refresh'].value
+
+    def test_delete_deactivates_account(self):
+        self.client.cookies['owner_refresh'] = self.refresh_cookie
+        res = self.client.delete(
+            self.URL,
+            HTTP_AUTHORIZATION=f'Bearer {self.access}',
+        )
+
+        self.assertEqual(res.status_code, http_status.HTTP_204_NO_CONTENT)
+        self.owner.refresh_from_db()
+        self.assertFalse(self.owner.is_active)
+
+    def test_delete_revokes_sessions_and_cookie(self):
+        self.client.cookies['owner_refresh'] = self.refresh_cookie
+        res = self.client.delete(
+            self.URL,
+            HTTP_AUTHORIZATION=f'Bearer {self.access}',
+        )
+
+        self.assertEqual(
+            AuthSession.objects.filter(user=self.owner, revoked_at__isnull=True).count(),
+            0,
+        )
+        cookie = res.cookies.get('owner_refresh')
+        self.assertIsNotNone(cookie)
+        self.assertEqual(cookie['max-age'], 0)
+
+    def test_delete_requires_auth(self):
+        res = self.client.delete(self.URL)
+        self.assertEqual(res.status_code, http_status.HTTP_401_UNAUTHORIZED)
+
+
 # ─────────────────────────────────────────────────
 # 레거시 경로 — 보안 + Deprecation 헤더 테스트
 # ─────────────────────────────────────────────────
@@ -307,4 +352,3 @@ class LegacyEndpointSecurityTests(_ThrottleResetMixin, APITestCase):
 
     def test_dashboard_stats_has_deprecation_header(self):
         self._assert_deprecated('get', '/api/accounts/dashboard/stats/')
-
