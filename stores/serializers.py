@@ -4,6 +4,9 @@ stores.serializers
 매장 공개/관리 API 시리얼라이저.
 """
 
+from urllib.parse import urlencode
+
+from django.conf import settings
 from rest_framework import serializers
 
 from stores.models import Store
@@ -11,6 +14,7 @@ from stores.models import Store
 
 class StoreSerializer(serializers.ModelSerializer):
     """관리자용 매장 CRUD 시리얼라이저."""
+    public_url = serializers.SerializerMethodField()
     qr_url = serializers.SerializerMethodField()
 
     class Meta:
@@ -19,14 +23,20 @@ class StoreSerializer(serializers.ModelSerializer):
             'uuid', 'name', 'slug', 'business_number',
             'description', 'location', 'theme',
             'require_approval', 'is_active',
-            'qr_url', 'created_at', 'updated_at',
+            'public_url', 'qr_url', 'created_at', 'updated_at',
         ]
-        read_only_fields = ['uuid', 'slug', 'qr_url', 'created_at', 'updated_at']
+        read_only_fields = [
+            'uuid', 'slug', 'public_url', 'qr_url', 'created_at', 'updated_at',
+        ]
+
+    def get_public_url(self, obj):
+        return f'{settings.PUBLIC_BASE_URL.rstrip("/")}/s/{obj.slug}'
 
     def get_qr_url(self, obj):
+        query = urlencode({'size': '200x200', 'data': self.get_public_url(obj)})
         return (
             'https://api.qrserver.com/v1/create-qr-code/'
-            f'?size=200x200&data=https://bokbuk.app/s/{obj.slug}'
+            f'?{query}'
         )
 
 

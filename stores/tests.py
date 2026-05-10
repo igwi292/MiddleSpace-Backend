@@ -5,12 +5,13 @@ Store 모델 grid 자동 채움 + 공개 API 테스트.
 """
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework import status as http_status
 from rest_framework.test import APITestCase
 
 from stores.models import Store
+from stores.serializers import StoreSerializer
 
 User = get_user_model()
 
@@ -114,6 +115,38 @@ class StoreHasGridTests(TestCase):
             owner=self.owner, name='없음', slug='none-1',
         )
         self.assertFalse(store.has_grid)
+
+
+class StoreSerializerQRCodeTests(TestCase):
+    def setUp(self):
+        self.owner = make_owner()
+        self.store = Store.objects.create(
+            owner=self.owner,
+            name='홍대',
+            slug='hongdae-store',
+        )
+
+    @override_settings(PUBLIC_BASE_URL='https://beta.example.com')
+    def test_public_url_uses_public_base_url(self):
+        data = StoreSerializer(self.store).data
+        self.assertEqual(data['public_url'], 'https://beta.example.com/s/hongdae-store')
+
+    @override_settings(PUBLIC_BASE_URL='https://beta.example.com/')
+    def test_public_url_strips_trailing_slash(self):
+        data = StoreSerializer(self.store).data
+        self.assertEqual(data['public_url'], 'https://beta.example.com/s/hongdae-store')
+
+    @override_settings(PUBLIC_BASE_URL='https://beta.example.com')
+    def test_qr_url_encodes_public_url(self):
+        data = StoreSerializer(self.store).data
+        self.assertTrue(data['qr_url'].startswith(
+            'https://api.qrserver.com/v1/create-qr-code/?',
+        ))
+        self.assertIn('size=200x200', data['qr_url'])
+        self.assertIn(
+            'data=https%3A%2F%2Fbeta.example.com%2Fs%2Fhongdae-store',
+            data['qr_url'],
+        )
 
 
 # ─────────────────────────────────────────────────

@@ -181,6 +181,9 @@ CORS_ALLOWED_ORIGIN_REGEXES = env.list(
 )
 CORS_ALLOW_CREDENTIALS = True
 
+# 방문자 QR/공유 링크의 기준 URL. 환경별 프론트 도메인으로 설정한다.
+PUBLIC_BASE_URL = env('PUBLIC_BASE_URL', default='https://bokbuk.app')
+
 # REST Framework settings
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
