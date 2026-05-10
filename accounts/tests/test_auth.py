@@ -1,15 +1,24 @@
 """
-accounts.tests
-──────────────
+accounts.tests.test_auth
+─────────────────────────
 인증(JWT) + 권한(IsOwner) + /me 엔드포인트 테스트.
 """
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.urls import reverse
 from rest_framework import status as http_status
 from rest_framework.test import APITestCase
 
 User = get_user_model()
+
+
+class _ThrottleResetMixin:
+    """각 테스트 실행 전 throttle 캐시를 초기화해 429 오류를 방지한다."""
+
+    def setUp(self):
+        cache.clear()
+        super().setUp()
 
 
 def make_owner(email='owner@example.com', password='secret-pw-1234', nickname='사장'):
@@ -34,7 +43,7 @@ def _do_login(client, user, password='secret-pw-1234'):
     )
 
 
-class OwnerLoginTests(APITestCase):
+class OwnerLoginTests(_ThrottleResetMixin, APITestCase):
     URL = reverse('owner-auth-login')
 
     def test_owner_login_response_body(self):
@@ -44,7 +53,7 @@ class OwnerLoginTests(APITestCase):
         self.assertEqual(res.status_code, http_status.HTTP_200_OK)
         data = res.json()
         self.assertIn('access', data)
-        self.assertNotIn('refresh', data)          # body에서 제거됐는지
+        self.assertNotIn('refresh', data)
         self.assertEqual(data['user']['email'], owner.email)
         self.assertEqual(data['user']['user_type'], 'owner')
         self.assertEqual(data['user']['uuid'], str(owner.uuid))
@@ -78,7 +87,7 @@ class OwnerLoginTests(APITestCase):
         self.assertEqual(res.status_code, http_status.HTTP_401_UNAUTHORIZED)
 
 
-class MeViewTests(APITestCase):
+class MeViewTests(_ThrottleResetMixin, APITestCase):
     URL = reverse('owner-me')
 
     def _login_as(self, user, password='secret-pw-1234'):
@@ -104,21 +113,20 @@ class MeViewTests(APITestCase):
         self.assertEqual(res.status_code, http_status.HTTP_401_UNAUTHORIZED)
 
 
-class CookieTokenRefreshTests(APITestCase):
+class CookieTokenRefreshTests(_ThrottleResetMixin, APITestCase):
     """쿠키 기반 refresh 테스트."""
 
     REFRESH_URL = reverse('owner-auth-refresh')
 
     def setUp(self):
+        super().setUp()
         self.owner = make_owner()
         login_res = _do_login(self.client, self.owner)
         self.refresh_cookie = login_res.cookies['owner_refresh'].value
         self.access = login_res.json()['access']
-        # 로그인 시 클라이언트에 자동 저장된 쿠키를 지워서 각 테스트가 독립적으로 시작
         self.client.cookies.clear()
 
     def _post_refresh(self, cookie_value=None):
-        """쿠키를 명시적으로 세팅한 뒤 refresh 요청."""
         if cookie_value is not None:
             self.client.cookies['owner_refresh'] = cookie_value
         return self.client.post(self.REFRESH_URL, format='json')
@@ -128,7 +136,7 @@ class CookieTokenRefreshTests(APITestCase):
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertIn('access', data)
-        self.assertNotEqual(data['access'], self.access)  # 새 토큰
+        self.assertNotEqual(data['access'], self.access)
 
     def test_cookie_refresh_rotates_cookie(self):
         """ROTATE_REFRESH_TOKENS=True이므로 응답에 새 쿠키가 있어야 함."""
@@ -156,13 +164,14 @@ class CookieTokenRefreshTests(APITestCase):
         self.assertEqual(res.status_code, 401)
 
 
-class OwnerLogoutTests(APITestCase):
+class OwnerLogoutTests(_ThrottleResetMixin, APITestCase):
     """로그아웃: 서버 blacklist 등록 + 쿠키 삭제."""
 
     LOGOUT_URL = reverse('owner-auth-logout')
     REFRESH_URL = reverse('owner-auth-refresh')
 
     def setUp(self):
+        super().setUp()
         self.owner = make_owner()
         login_res = _do_login(self.client, self.owner)
         self.access = login_res.json()['access']
@@ -181,7 +190,6 @@ class OwnerLogoutTests(APITestCase):
         self.client.cookies['owner_refresh'] = self.refresh_cookie
         res = self.client.post(self.LOGOUT_URL, HTTP_AUTHORIZATION=self._auth())
         self.assertEqual(res.status_code, 200)
-        # delete_cookie는 Max-Age=0으로 설정
         cookie = res.cookies.get('owner_refresh')
         self.assertIsNotNone(cookie)
         self.assertEqual(cookie['max-age'], 0)
@@ -191,7 +199,6 @@ class OwnerLogoutTests(APITestCase):
         self.client.cookies['owner_refresh'] = self.refresh_cookie
         self.client.post(self.LOGOUT_URL, HTTP_AUTHORIZATION=self._auth())
 
-        # 로그아웃된 refresh로 재발급 시도
         self.client.cookies['owner_refresh'] = self.refresh_cookie
         res = self.client.post(self.REFRESH_URL, format='json')
         self.assertEqual(res.status_code, 401)
@@ -217,7 +224,6 @@ class OwnerLogoutTests(APITestCase):
 
 
 def _visitor_auth_header(client):
-    """simplejwt로 visitor 토큰을 강제 발급해 Authorization 헤더 문자열 반환."""
     from rest_framework_simplejwt.tokens import RefreshToken
     visitor = User.objects.create_user(
         email='legacy-visitor@example.com', password='pw',
@@ -226,10 +232,7 @@ def _visitor_auth_header(client):
     return f'Bearer {str(RefreshToken.for_user(visitor).access_token)}'
 
 
-class LegacyLoginTests(APITestCase):
-    """레거시 /api/accounts/login/ — OwnerLoginView를 가리키므로
-    owner만 로그인 가능하고 응답에 Deprecation: true 헤더가 붙는다."""
-
+class LegacyLoginTests(_ThrottleResetMixin, APITestCase):
     URL = '/api/accounts/login/'
 
     def test_owner_can_login_via_legacy_path(self):
@@ -239,7 +242,7 @@ class LegacyLoginTests(APITestCase):
         }, format='json')
         self.assertEqual(res.status_code, 200)
         self.assertIn('access', res.json())
-        self.assertNotIn('refresh', res.json())   # 쿠키로 이동
+        self.assertNotIn('refresh', res.json())
         self.assertIn('owner_refresh', res.cookies)
 
     def test_visitor_login_rejected_at_legacy_path(self):
@@ -257,18 +260,17 @@ class LegacyLoginTests(APITestCase):
         self.assertEqual(res.get('Deprecation'), 'true')
 
 
-class LegacyEndpointSecurityTests(APITestCase):
+class LegacyEndpointSecurityTests(_ThrottleResetMixin, APITestCase):
     """레거시 /api/accounts/* 엔드포인트: visitor 차단 + Deprecation 헤더."""
 
     def setUp(self):
+        super().setUp()
         self.owner = make_owner()
         login = self.client.post('/api/accounts/login/', {
             'email': self.owner.email, 'password': 'secret-pw-1234',
         }, format='json').json()
         self.owner_auth = f'Bearer {login["access"]}'
         self.visitor_auth = _visitor_auth_header(self.client)
-
-    # ── visitor 접근 차단 ───────────────────────────────────────────────────
 
     def test_legacy_me_rejects_visitor(self):
         res = self.client.get('/api/accounts/me/', HTTP_AUTHORIZATION=self.visitor_auth)
@@ -288,8 +290,6 @@ class LegacyEndpointSecurityTests(APITestCase):
             with self.subTest(url=url):
                 res = self.client.get(url)
                 self.assertEqual(res.status_code, 401)
-
-    # ── Deprecation 헤더 ────────────────────────────────────────────────────
 
     def _assert_deprecated(self, method, url, **kwargs):
         fn = getattr(self.client, method)

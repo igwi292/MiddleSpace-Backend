@@ -17,6 +17,7 @@ from accounts.views import (
     PasswordChangeView,
     PasswordResetConfirmView,
     PasswordResetRequestView,
+    RegisterView,
 )
 from records.owner_views import (
     OwnerMemoryApproveView,
@@ -30,6 +31,7 @@ from stores.owner_views import OwnerStoreListView
 
 urlpatterns = [
     # 인증 - 끝에 /를 꼭 붙여주세요!
+    path('auth/register/', RegisterView.as_view(), name='owner-auth-register'),
     path('auth/login/', OwnerLoginView.as_view(), name='owner-auth-login'),
     path('auth/refresh/', OwnerCookieTokenRefreshView.as_view(), name='owner-auth-refresh'),
     path('auth/logout/', OwnerLogoutView.as_view(), name='owner-auth-logout'),

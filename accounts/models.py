@@ -7,6 +7,7 @@ accounts.models
 - AuthSession            : Refresh token 세션 추적 (Rotation + Reuse Detection)
 - EmailVerificationToken : 이메일 인증 일회용 토큰
 - PasswordResetToken     : 비밀번호 재설정 일회용 토큰
+- AuthEvent              : 인증 이벤트 감사 로그 (6.2항)
 """
 
 import uuid
@@ -207,3 +208,62 @@ class PasswordResetToken(_TokenBase):
 
     def __str__(self):
         return f'{self.user.email} 비밀번호 재설정 [{self.token_hash[:8]}…]'
+
+
+# ─── 감사 로그 ────────────────────────────────────────────────────────────────
+
+
+class AuthEvent(models.Model):
+    """
+    인증 이벤트 감사 로그 (기획서 6.2항).
+
+    - 보안 분석/이상 탐지를 위한 불변 로그. 삭제·수정하지 않는다.
+    - user=None: 이메일 미존재 로그인 실패처럼 유저를 특정할 수 없는 경우.
+    - extra: 이벤트별 추가 컨텍스트 (e.g. revoked_sessions 수).
+    """
+
+    class EventType(models.TextChoices):
+        LOGIN_OK         = 'login_ok',         '로그인 성공'
+        LOGIN_FAIL       = 'login_fail',       '로그인 실패'
+        LOGOUT           = 'logout',           '로그아웃'
+        LOGOUT_ALL       = 'logout_all',       '전체 로그아웃'
+        TOKEN_REFRESH    = 'token_refresh',    '토큰 갱신'
+        REUSE_DETECTED   = 'reuse_detected',   'Reuse Detection 발동'
+        PASSWORD_CHANGED = 'password_changed', '비밀번호 변경'
+        PASSWORD_RESET   = 'password_reset',   '비밀번호 재설정'
+        EMAIL_VERIFIED   = 'email_verified',   '이메일 인증 완료'
+        REGISTER         = 'register',         '회원가입'
+
+    user = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name='auth_events',
+        verbose_name='유저',
+    )
+    event_type = models.CharField(
+        max_length=20,
+        choices=EventType.choices,
+        db_index=True,
+        verbose_name='이벤트 유형',
+    )
+    ip_address = models.GenericIPAddressField(
+        null=True, blank=True,
+        verbose_name='IP 주소',
+    )
+    user_agent = models.CharField(max_length=256, blank=True, verbose_name='User-Agent')
+    extra = models.JSONField(default=dict, blank=True, verbose_name='추가 정보')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='발생 시각')
+
+    class Meta:
+        verbose_name = '인증 이벤트'
+        verbose_name_plural = '인증 이벤트'
+        indexes = [
+            models.Index(fields=['user', 'event_type'], name='idx_authevent_user_type'),
+            models.Index(fields=['created_at'],          name='idx_authevent_created'),
+        ]
+        ordering = ['-created_at']
+
+    def __str__(self):
+        user_str = self.user.email if self.user_id else '(unknown)'
+        return f'{self.get_event_type_display()} | {user_str} | {self.created_at:%Y-%m-%d %H:%M}'

@@ -21,7 +21,7 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from accounts.models import AuthSession, EmailVerificationToken, OwnerProfile, PasswordResetToken, User
+from accounts.models import AuthEvent, AuthSession, EmailVerificationToken, OwnerProfile, PasswordResetToken, User
 from accounts.permissions import IsOwner
 from accounts.throttles import (
     EmailVerificationThrottle,
@@ -51,6 +51,29 @@ _USER_ID_CLAIM = settings.SIMPLE_JWT.get('USER_ID_CLAIM', 'user_id')
 
 _PASSWORD_RESET_TTL = timedelta(hours=1)
 _EMAIL_VERIFY_TTL = timedelta(hours=24)
+
+
+# ─── 감사 로그 헬퍼 ──────────────────────────────────────────────────────────
+
+def _get_client_ip(request) -> str | None:
+    x_forwarded = request.META.get('HTTP_X_FORWARDED_FOR')
+    if x_forwarded:
+        return x_forwarded.split(',')[0].strip()
+    return request.META.get('REMOTE_ADDR') or None
+
+
+def _log_event(request, event_type, user=None, **extra_data) -> None:
+    """AuthEvent 로그를 비차단으로 기록한다. 실패해도 인증 흐름에 영향 없음."""
+    try:
+        AuthEvent.objects.create(
+            user=user,
+            event_type=event_type,
+            ip_address=_get_client_ip(request),
+            user_agent=request.META.get('HTTP_USER_AGENT', '')[:256],
+            extra=extra_data,
+        )
+    except Exception:
+        pass
 
 
 # ─── 쿠키 헬퍼 ────────────────────────────────────────────────────────────────
@@ -134,12 +157,22 @@ class OwnerLoginView(TokenObtainPairView):
     throttle_classes = [LoginThrottle]
 
     def post(self, request, *args, **kwargs):
-        response = super().post(request, *args, **kwargs)
+        try:
+            response = super().post(request, *args, **kwargs)
+        except Exception:
+            email = request.data.get('email', '')
+            user = User.objects.filter(email=email).first() if email else None
+            _log_event(request, AuthEvent.EventType.LOGIN_FAIL, user=user)
+            raise
+
         if response.status_code == http_status.HTTP_200_OK:
             raw_refresh = response.data.pop('refresh', None)
             if raw_refresh:
                 _set_refresh_cookie(response, raw_refresh)
                 self._create_session(raw_refresh)
+            user_email = (response.data.get('user') or {}).get('email')
+            user = User.objects.filter(email=user_email).first() if user_email else None
+            _log_event(request, AuthEvent.EventType.LOGIN_OK, user=user)
         return response
 
     @staticmethod
@@ -198,6 +231,7 @@ class OwnerCookieTokenRefreshView(APIView):
             AuthSession.objects.filter(
                 user=session.user, revoked_at__isnull=True
             ).update(revoked_at=now)
+            _log_event(request, AuthEvent.EventType.REUSE_DETECTED, user=session.user, jti=old_jti)
             return Response(
                 {'detail': '보안 이슈가 감지되었습니다. 다시 로그인해 주세요.'},
                 status=http_status.HTTP_401_UNAUTHORIZED,
@@ -236,6 +270,7 @@ class OwnerCookieTokenRefreshView(APIView):
         except Exception:
             pass
 
+        _log_event(request, AuthEvent.EventType.TOKEN_REFRESH, user=user)
         response = Response({'access': str(new_refresh_obj.access_token)})
         _set_refresh_cookie(response, str(new_refresh_obj))
         return response
@@ -263,6 +298,7 @@ class OwnerLogoutView(APIView):
             except TokenError:
                 pass
 
+        _log_event(request, AuthEvent.EventType.LOGOUT, user=request.user)
         response = Response({'detail': '로그아웃 되었습니다.'})
         _delete_refresh_cookie(response)
         return response
@@ -282,8 +318,9 @@ class OwnerLogoutAllView(APIView):
             user=request.user, revoked_at__isnull=True
         ).update(revoked_at=now)
 
+        _log_event(request, AuthEvent.EventType.LOGOUT_ALL, user=request.user, revoked_sessions=revoked)
         response = Response({
-            'detail': f'모든 기기에서 로그아웃 되었습니다.',
+            'detail': '모든 기기에서 로그아웃 되었습니다.',
             'revoked_sessions': revoked,
         })
         _delete_refresh_cookie(response)
@@ -291,11 +328,48 @@ class OwnerLogoutAllView(APIView):
 
 
 class RegisterView(generics.CreateAPIView):
+    """
+    POST /api/v1/owner/auth/register
+    - email_verified=False 로 계정 생성
+    - 가입 환영 메일(이메일 인증 토큰 포함) 발송
+    """
     serializer_class = RegisterSerializer
     permission_classes = [permissions.AllowAny]
 
     def perform_create(self, serializer):
-        serializer.save(user_type='owner')
+        user = serializer.save(user_type='owner', email_verified=False)
+        self._send_welcome_email(user)
+        _log_event(self.request, AuthEvent.EventType.REGISTER, user=user)
+
+    @staticmethod
+    def _send_welcome_email(user) -> None:
+        try:
+            # 기존 미사용 토큰 무효화
+            EmailVerificationToken.objects.filter(user=user, used_at__isnull=True).update(
+                used_at=timezone.now(),
+            )
+            raw, token_hash = _make_token()
+            EmailVerificationToken.objects.create(
+                user=user,
+                token_hash=token_hash,
+                expires_at=timezone.now() + _EMAIL_VERIFY_TTL,
+            )
+            send_mail(
+                subject='[복북] 가입을 환영합니다! 이메일을 인증해 주세요.',
+                message=(
+                    f'안녕하세요, {user.nickname or user.email}님!\n\n'
+                    f'복북에 오신 것을 환영합니다.\n\n'
+                    f'아래 토큰으로 이메일 인증을 완료해 주세요.\n\n'
+                    f'토큰: {raw}\n\n'
+                    f'유효 시간: 24시간\n\n'
+                    f'본인이 가입하지 않은 경우 이 메일을 무시해 주세요.'
+                ),
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[user.email],
+                fail_silently=True,  # 메일 실패가 가입을 막지 않도록
+            )
+        except Exception:
+            pass
 
 
 class MeView(generics.RetrieveUpdateAPIView):
@@ -362,6 +436,7 @@ class PasswordChangeView(APIView):
         user.save(update_fields=['password'])
 
         _revoke_all_sessions(user)
+        _log_event(request, AuthEvent.EventType.PASSWORD_CHANGED, user=user)
 
         response = Response({'detail': '비밀번호가 변경되었습니다. 다시 로그인해 주세요.'})
         _delete_refresh_cookie(response)
@@ -450,6 +525,7 @@ class PasswordResetConfirmView(APIView):
         token_obj.save(update_fields=['used_at'])
 
         _revoke_all_sessions(user)
+        _log_event(request, AuthEvent.EventType.PASSWORD_RESET, user=user)
 
         return Response({'detail': '비밀번호가 재설정되었습니다. 새 비밀번호로 로그인해 주세요.'})
 
@@ -526,6 +602,7 @@ class EmailVerificationConfirmView(APIView):
         token_obj.used_at = timezone.now()
         token_obj.save(update_fields=['used_at'])
 
+        _log_event(request, AuthEvent.EventType.EMAIL_VERIFIED, user=user)
         return Response({'detail': '이메일 인증이 완료되었습니다.'})
 
 
