@@ -48,6 +48,7 @@ class PublicMemorySerializer(serializers.ModelSerializer):
       "point": { "lat": ..., "lng": ... },
       "author_nickname": "...",
       "content": "...",
+      "status": "approved",
       "sticker_type": "HEART",
       "images": [{ "url": "https://...", "width": 800, "height": 600 }],
       "created_at": "2026-04-29T12:34:56Z"
@@ -68,6 +69,7 @@ class PublicMemorySerializer(serializers.ModelSerializer):
             'anchor',
             'author_nickname',
             'content',
+            'status',
             'sticker_type',
             'images',
             'created_at',

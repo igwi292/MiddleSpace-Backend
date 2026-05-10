@@ -270,11 +270,12 @@ class PublicMemoryListAPITests(APITestCase):
         self.assertEqual(
             set(item.keys()),
             {'id', 'grid_cell', 'point', 'anchor', 'author_nickname', 'content',
-             'sticker_type', 'images', 'created_at'},
+             'status', 'sticker_type', 'images', 'created_at'},
         )
         self.assertEqual(set(item['grid_cell'].keys()), {'grid_x', 'grid_y'})
         self.assertEqual(set(item['point'].keys()), {'lat', 'lng'})
         self.assertIsNone(item['anchor'])
+        self.assertEqual(item['status'], 'approved')
         self.assertEqual(item['sticker_type'], 'HEART')
         self.assertEqual(item['id'], str(m.uuid))
         self.assertEqual(item['content'], 'hello')
@@ -323,6 +324,7 @@ class PublicMemoryCreateAPITests(APITestCase):
         data = res.json()
         self.assertEqual(data['author_nickname'], '지나가던 손님')
         self.assertEqual(data['content'], '오늘 여기서 친구랑 떡볶이 먹었다.')
+        self.assertEqual(data['status'], 'approved')
         self.assertEqual(data['sticker_type'], 'HEART')
         self.assertEqual(data['point'], {'lat': 37.5562, 'lng': 126.9230})
         self.assertIsNone(data['anchor'])
@@ -347,7 +349,7 @@ class PublicMemoryCreateAPITests(APITestCase):
         self.assertEqual(
             set(item.keys()),
             {'id', 'grid_cell', 'point', 'anchor', 'author_nickname', 'content',
-             'sticker_type', 'images', 'created_at'},
+             'status', 'sticker_type', 'images', 'created_at'},
         )
 
     def test_image_keys_create_record_images(self):
@@ -371,6 +373,7 @@ class PublicMemoryCreateAPITests(APITestCase):
         self.assertEqual(res.status_code, 201)
         record = Record.objects.get(uuid=res.json()['id'])
         self.assertEqual(record.status, Record.Status.PENDING)
+        self.assertEqual(res.json()['status'], 'pending')
 
     # ── 검증 실패 ───────────────────────────────────────────
 
