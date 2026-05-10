@@ -672,19 +672,46 @@ class OwnerMemoryActionTests(APITestCase):
 
 
 class OwnerVisitorPermissionTests(APITestCase):
-    """visitor 토큰으로는 owner 엔드포인트 접근 불가 — 단, visitor는 owner-auth-login으로
-    로그인 자체가 안 되므로 토큰을 다른 경로로 만들어 테스트한다."""
+    """visitor 토큰으로는 owner 엔드포인트 접근 불가.
+    visitor는 어떤 login 경로로도 토큰을 받을 수 없으므로 simplejwt로 강제 발급."""
 
-    def test_owner_endpoints_require_owner_user_type(self):
-        # 모델 단에서 visitor 유저 생성하고 강제로 토큰 발급
+    def setUp(self):
         from rest_framework_simplejwt.tokens import RefreshToken
-        visitor = User.objects.create_user(
+        self.visitor = User.objects.create_user(
             email='v@example.com', password='pw', user_type=User.UserType.VISITOR,
         )
-        refresh = RefreshToken.for_user(visitor)
-        token = str(refresh.access_token)
+        refresh = RefreshToken.for_user(self.visitor)
+        self.auth = f'Bearer {str(refresh.access_token)}'
+
+    # ── 신규 /api/v1/owner/* 경로 ──────────────────────────────────────────
+
+    def test_owner_store_list_rejects_visitor(self):
+        res = self.client.get(reverse('owner-store-list'), HTTP_AUTHORIZATION=self.auth)
+        self.assertEqual(res.status_code, 403)
+
+    def test_owner_memory_list_rejects_visitor(self):
         res = self.client.get(
-            reverse('owner-store-list'),
-            HTTP_AUTHORIZATION=f'Bearer {token}',
+            reverse('owner-store-memory-list', args=['any-slug']),
+            HTTP_AUTHORIZATION=self.auth,
         )
         self.assertEqual(res.status_code, 403)
+
+    # ── 레거시 /api/stores/ 경로 ───────────────────────────────────────────
+
+    def test_legacy_stores_list_rejects_visitor(self):
+        res = self.client.get('/api/stores/', HTTP_AUTHORIZATION=self.auth)
+        self.assertEqual(res.status_code, 403)
+
+    # ── 레거시 /api/records/ 경로 ──────────────────────────────────────────
+
+    def test_legacy_records_list_rejects_visitor(self):
+        res = self.client.get('/api/records/', HTTP_AUTHORIZATION=self.auth)
+        self.assertEqual(res.status_code, 403)
+
+    # ── 에러 메시지가 권한 구조를 노출하지 않는지 확인 ─────────────────────
+
+    def test_error_message_does_not_reveal_user_type_requirement(self):
+        res = self.client.get(reverse('owner-store-list'), HTTP_AUTHORIZATION=self.auth)
+        self.assertEqual(res.status_code, 403)
+        detail = res.json().get('detail', '')
+        self.assertNotIn('owner', detail.lower())

@@ -11,6 +11,8 @@ import os
 
 from django.core.asgi import get_asgi_application
 
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'backend.settings')
+# 운영 서버는 DJANGO_SETTINGS_MODULE=backend.settings.prod 로 시작한다.
+# 기본값을 prod 로 설정해 실수로 dev 설정이 운영에 적용되는 것을 방지한다.
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'backend.settings.prod')
 
 application = get_asgi_application()

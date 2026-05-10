@@ -6,13 +6,9 @@ stores.views
 
 from rest_framework import generics, mixins, permissions, viewsets
 
+from accounts.permissions import IsOwner, IsStoreOwner
 from stores.models import Store
 from stores.serializers import PublicPlaceSerializer, StoreSerializer
-
-
-class IsStoreOwner(permissions.BasePermission):
-    def has_object_permission(self, request, view, obj):
-        return obj.owner == request.user
 
 
 class StoreViewSet(
@@ -23,7 +19,7 @@ class StoreViewSet(
     viewsets.GenericViewSet,
 ):
     serializer_class = StoreSerializer
-    permission_classes = [permissions.IsAuthenticated, IsStoreOwner]
+    permission_classes = [permissions.IsAuthenticated, IsOwner, IsStoreOwner]
     lookup_field = 'uuid'
 
     def get_queryset(self):

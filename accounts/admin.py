@@ -9,7 +9,7 @@ Django Admin에서 User, OwnerProfile 관리.
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from accounts.models import User, OwnerProfile
+from accounts.models import AuthEvent, User, OwnerProfile
 
 
 @admin.register(User)
@@ -45,3 +45,19 @@ class OwnerProfileAdmin(admin.ModelAdmin):
     list_display = ('user', 'business_name', 'business_registration_number', 'created_at')
     search_fields = ('user__email', 'business_name', 'business_registration_number')
     readonly_fields = ('created_at', 'updated_at')
+
+
+@admin.register(AuthEvent)
+class AuthEventAdmin(admin.ModelAdmin):
+    """인증 이벤트 감사 로그 어드민. 읽기 전용."""
+    list_display = ('created_at', 'event_type', 'user', 'ip_address')
+    list_filter = ('event_type',)
+    search_fields = ('user__email', 'ip_address')
+    readonly_fields = ('user', 'event_type', 'ip_address', 'user_agent', 'extra', 'created_at')
+    ordering = ('-created_at',)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
