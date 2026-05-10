@@ -183,6 +183,8 @@ CORS_ALLOW_CREDENTIALS = True
 
 # 방문자 QR/공유 링크의 기준 URL. 환경별 프론트 도메인으로 설정한다.
 PUBLIC_BASE_URL = env('PUBLIC_BASE_URL', default='https://bokbuk.app')
+# 동적 QR 리다이렉트 URL의 기준 URL. 비워두면 요청 호스트를 사용한다.
+QR_REDIRECT_BASE_URL = env('QR_REDIRECT_BASE_URL', default='')
 
 # REST Framework settings
 REST_FRAMEWORK = {

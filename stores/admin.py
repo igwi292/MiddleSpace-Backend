@@ -7,7 +7,7 @@ Store 편집 화면에서 DisplaySpace를 인라인으로 관리할 수 있다.
 
 from django.contrib import admin
 
-from stores.models import Store, DisplaySpace
+from stores.models import DisplaySpace, Store, StoreQRCode, StoreQRCodeScan
 
 
 class DisplaySpaceInline(admin.TabularInline):
@@ -70,3 +70,22 @@ class DisplaySpaceAdmin(admin.ModelAdmin):
     list_filter = ('is_active',)
     search_fields = ('name', 'store__name')
     readonly_fields = ('uuid', 'created_at', 'updated_at')
+
+
+@admin.register(StoreQRCode)
+class StoreQRCodeAdmin(admin.ModelAdmin):
+    """동적 QR 토큰/스캔 집계 어드민."""
+    list_display = ('store', 'token', 'is_active', 'scan_count', 'last_scanned_at')
+    list_filter = ('is_active',)
+    search_fields = ('store__name', 'store__slug', 'token')
+    readonly_fields = ('token', 'scan_count', 'last_scanned_at', 'created_at', 'updated_at')
+    list_select_related = ('store',)
+
+
+@admin.register(StoreQRCodeScan)
+class StoreQRCodeScanAdmin(admin.ModelAdmin):
+    """동적 QR 스캔 로그 어드민."""
+    list_display = ('qr', 'user_agent', 'created_at')
+    search_fields = ('qr__store__name', 'qr__store__slug', 'user_agent', 'ip_hash')
+    readonly_fields = ('qr', 'ip_hash', 'user_agent', 'created_at', 'updated_at')
+    list_select_related = ('qr', 'qr__store')

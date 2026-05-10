@@ -6,16 +6,19 @@ stores.serializers
 
 from urllib.parse import urlencode
 
-from django.conf import settings
 from rest_framework import serializers
 
 from stores.models import Store
+from stores.qr import build_qr_redirect_url, build_store_public_url, get_store_qr
 
 
 class StoreSerializer(serializers.ModelSerializer):
     """관리자용 매장 CRUD 시리얼라이저."""
     public_url = serializers.SerializerMethodField()
+    qr_redirect_url = serializers.SerializerMethodField()
     qr_url = serializers.SerializerMethodField()
+    qr_scan_count = serializers.SerializerMethodField()
+    qr_last_scanned_at = serializers.SerializerMethodField()
 
     class Meta:
         model = Store
@@ -23,21 +26,34 @@ class StoreSerializer(serializers.ModelSerializer):
             'uuid', 'name', 'slug', 'business_number',
             'description', 'location', 'theme',
             'require_approval', 'is_active',
-            'public_url', 'qr_url', 'created_at', 'updated_at',
+            'public_url', 'qr_redirect_url', 'qr_url', 'created_at', 'updated_at',
+            'qr_scan_count', 'qr_last_scanned_at',
         ]
         read_only_fields = [
-            'uuid', 'slug', 'public_url', 'qr_url', 'created_at', 'updated_at',
+            'uuid', 'slug', 'public_url', 'qr_redirect_url',
+            'qr_url', 'qr_scan_count', 'qr_last_scanned_at',
+            'created_at', 'updated_at',
         ]
 
     def get_public_url(self, obj):
-        return f'{settings.PUBLIC_BASE_URL.rstrip("/")}/s/{obj.slug}'
+        return build_store_public_url(obj)
+
+    def get_qr_redirect_url(self, obj):
+        request = self.context.get('request')
+        return build_qr_redirect_url(get_store_qr(obj), request=request)
 
     def get_qr_url(self, obj):
-        query = urlencode({'size': '200x200', 'data': self.get_public_url(obj)})
+        query = urlencode({'size': '200x200', 'data': self.get_qr_redirect_url(obj)})
         return (
             'https://api.qrserver.com/v1/create-qr-code/'
             f'?{query}'
         )
+
+    def get_qr_scan_count(self, obj):
+        return get_store_qr(obj).scan_count
+
+    def get_qr_last_scanned_at(self, obj):
+        return get_store_qr(obj).last_scanned_at
 
 
 class OwnerStoreSerializer(serializers.ModelSerializer):
