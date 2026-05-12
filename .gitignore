@@ -24,8 +24,9 @@ media/
 
 # Environment
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+!.env.*.example
 
 # Static files
 staticfiles/
@@ -43,3 +44,6 @@ htmlcov/
 .coverage
 .pytest_cache/
 .mypy_cache/
+
+# Claude Code
+.claude/

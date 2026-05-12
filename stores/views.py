@@ -11,14 +11,10 @@ from django.utils.crypto import salted_hmac
 from django.views import View
 from rest_framework import generics, mixins, permissions, viewsets
 
+from accounts.permissions import IsOwner, IsStoreOwner
 from stores.models import Store, StoreQRCode, StoreQRCodeScan
 from stores.qr import build_store_public_url
 from stores.serializers import PublicPlaceSerializer, StoreSerializer
-
-
-class IsStoreOwner(permissions.BasePermission):
-    def has_object_permission(self, request, view, obj):
-        return obj.owner == request.user
 
 
 class StoreViewSet(
@@ -29,7 +25,7 @@ class StoreViewSet(
     viewsets.GenericViewSet,
 ):
     serializer_class = StoreSerializer
-    permission_classes = [permissions.IsAuthenticated, IsStoreOwner]
+    permission_classes = [permissions.IsAuthenticated, IsOwner, IsStoreOwner]
     lookup_field = 'uuid'
 
     def get_queryset(self):

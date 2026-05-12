@@ -5,9 +5,21 @@ backend.api_owner_urls
 """
 
 from django.urls import path
-from rest_framework_simplejwt.views import TokenRefreshView
 
-from accounts.views import MeView, OwnerLoginView
+from accounts.views import (
+    EmailVerificationConfirmView,
+    EmailVerificationRequestView,
+    MeView,
+    OwnerAccountView,
+    OwnerCookieTokenRefreshView,
+    OwnerLoginView,
+    OwnerLogoutAllView,
+    OwnerLogoutView,
+    PasswordChangeView,
+    PasswordResetConfirmView,
+    PasswordResetRequestView,
+    RegisterView,
+)
 from records.owner_views import (
     OwnerMemoryApproveView,
     OwnerMemoryDeleteView,
@@ -19,37 +31,51 @@ from stores.owner_views import OwnerStoreListView
 
 
 urlpatterns = [
-    # 인증
-    path('auth/login', OwnerLoginView.as_view(), name='owner-auth-login'),
-    path('auth/refresh', TokenRefreshView.as_view(), name='owner-auth-refresh'),
-    path('me', MeView.as_view(), name='owner-me'),
+    # 인증 - 끝에 /를 꼭 붙여주세요!
+    path('auth/register/', RegisterView.as_view(), name='owner-auth-register'),
+    path('auth/login/', OwnerLoginView.as_view(), name='owner-auth-login'),
+    path('auth/refresh/', OwnerCookieTokenRefreshView.as_view(), name='owner-auth-refresh'),
+    path('auth/logout/', OwnerLogoutView.as_view(), name='owner-auth-logout'),
+    path('auth/logout-all/', OwnerLogoutAllView.as_view(), name='owner-auth-logout-all'),
 
-    # 매장
-    path('stores', OwnerStoreListView.as_view(), name='owner-store-list'),
+    # 비밀번호 변경 / 재설정
+    path('auth/password/change/', PasswordChangeView.as_view(), name='owner-password-change'),
+    path('auth/password/reset/request/', PasswordResetRequestView.as_view(), name='owner-password-reset-request'),
+    path('auth/password/reset/confirm/', PasswordResetConfirmView.as_view(), name='owner-password-reset-confirm'),
+
+    # 이메일 인증
+    path('auth/verify-email/request/', EmailVerificationRequestView.as_view(), name='owner-verify-email-request'),
+    path('auth/verify-email/confirm/', EmailVerificationConfirmView.as_view(), name='owner-verify-email-confirm'),
+
+    path('me/', MeView.as_view(), name='owner-me'),
+    path('account/', OwnerAccountView.as_view(), name='owner-account'),
+
+    # 매장 - 여기도 끝에 / 추가
+    path('stores/', OwnerStoreListView.as_view(), name='owner-store-list'),
     path(
-        'stores/<slug:slug>/memories',
+        'stores/<slug:slug>/memories/', # 여기도 끝에 /
         OwnerStoreMemoryListView.as_view(),
         name='owner-store-memory-list',
     ),
 
-    # 메모 액션
+    # 메모 액션 - 마찬가지로 끝에 /
     path(
-        'memories/<uuid:uuid>/approve',
+        'memories/<uuid:uuid>/approve/',
         OwnerMemoryApproveView.as_view(),
         name='owner-memory-approve',
     ),
     path(
-        'memories/<uuid:uuid>/reject',
+        'memories/<uuid:uuid>/reject/',
         OwnerMemoryRejectView.as_view(),
         name='owner-memory-reject',
     ),
     path(
-        'memories/<uuid:uuid>/hide',
+        'memories/<uuid:uuid>/hide/',
         OwnerMemoryHideView.as_view(),
         name='owner-memory-hide',
     ),
     path(
-        'memories/<uuid:uuid>',
+        'memories/<uuid:uuid>/', # 여기도 끝에 /
         OwnerMemoryDeleteView.as_view(),
         name='owner-memory-delete',
     ),
