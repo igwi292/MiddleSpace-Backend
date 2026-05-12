@@ -14,18 +14,22 @@ class RecordSerializer(serializers.ModelSerializer):
     """관리자용 기록 목록/상태 응답."""
     store_uuid = serializers.UUIDField(source='store.uuid', read_only=True)
     store_name = serializers.CharField(source='store.name', read_only=True)
+    report_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Record
         fields = [
             'uuid', 'store', 'store_uuid', 'store_name',
             'visitor_name', 'author_nickname', 'status', 'content',
-            'is_deleted', 'created_at', 'updated_at',
+            'report_count', 'is_deleted', 'created_at', 'updated_at',
         ]
         read_only_fields = [
             'uuid', 'store_uuid', 'store_name',
             'is_deleted', 'created_at', 'updated_at',
         ]
+
+    def get_report_count(self, obj: Record) -> int:
+        return getattr(obj, 'report_count', obj.reports.count())
 
 
 class RecordStatusUpdateSerializer(serializers.Serializer):
@@ -44,6 +48,7 @@ class PublicMemorySerializer(serializers.ModelSerializer):
       "point": { "lat": ..., "lng": ... },
       "author_nickname": "...",
       "content": "...",
+      "status": "approved",
       "sticker_type": "HEART",
       "images": [{ "url": "https://...", "width": 800, "height": 600 }],
       "created_at": "2026-04-29T12:34:56Z"
@@ -64,6 +69,7 @@ class PublicMemorySerializer(serializers.ModelSerializer):
             'anchor',
             'author_nickname',
             'content',
+            'status',
             'sticker_type',
             'images',
             'created_at',
@@ -147,6 +153,17 @@ class PublicMemoryCreateSerializer(serializers.Serializer):
         return attrs
 
 
+class PublicMemoryReportSerializer(serializers.Serializer):
+    """공개 메모 신고 입력 검증."""
+
+    reason = serializers.CharField(
+        max_length=200,
+        required=False,
+        allow_blank=True,
+        trim_whitespace=True,
+    )
+
+
 ALLOWED_UPLOAD_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
 MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024  # 10MB
 
@@ -182,11 +199,15 @@ class OwnerMemorySerializer(PublicMemorySerializer):
     PublicMemorySerializer를 상속해 동일 base 형태 유지하고 status/is_deleted/updated_at 추가.
     """
     status = serializers.SerializerMethodField()
+    report_count = serializers.SerializerMethodField()
 
     class Meta(PublicMemorySerializer.Meta):
         fields = PublicMemorySerializer.Meta.fields + [
-            'status', 'is_deleted', 'updated_at',
+            'status', 'report_count', 'is_deleted', 'updated_at',
         ]
 
     def get_status(self, obj: Record) -> str:
         return obj.status.upper() if obj.status else ''
+
+    def get_report_count(self, obj: Record) -> int:
+        return getattr(obj, 'report_count', obj.reports.count())

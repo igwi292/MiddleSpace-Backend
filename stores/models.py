@@ -152,6 +152,55 @@ class Store(TimeStampedModel):
         )
 
 
+class StoreQRCode(TimeStampedModel):
+    """매장별 동적 QR 토큰과 누적 스캔 상태."""
+
+    store = models.OneToOneField(
+        Store,
+        on_delete=models.CASCADE,
+        related_name='qr_code',
+        verbose_name='매장',
+    )
+    token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    is_active = models.BooleanField(default=True, verbose_name='활성')
+    scan_count = models.PositiveIntegerField(default=0, verbose_name='스캔 수')
+    last_scanned_at = models.DateTimeField(null=True, blank=True, verbose_name='마지막 스캔 일시')
+
+    class Meta:
+        verbose_name = '매장 QR'
+        verbose_name_plural = '매장 QR'
+        indexes = [
+            models.Index(fields=['token', 'is_active'], name='idx_storeqr_token_active'),
+        ]
+
+    def __str__(self):
+        return f'QR for {self.store}'
+
+
+class StoreQRCodeScan(TimeStampedModel):
+    """동적 QR 스캔 로그. IP는 원문 저장 없이 해시만 보관한다."""
+
+    qr = models.ForeignKey(
+        StoreQRCode,
+        on_delete=models.CASCADE,
+        related_name='scans',
+        verbose_name='QR',
+    )
+    ip_hash = models.CharField(max_length=64, blank=True, verbose_name='IP 해시')
+    user_agent = models.CharField(max_length=255, blank=True, verbose_name='User-Agent')
+
+    class Meta:
+        verbose_name = '매장 QR 스캔'
+        verbose_name_plural = '매장 QR 스캔'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['qr', '-created_at'], name='idx_qrscan_qr_recent'),
+        ]
+
+    def __str__(self):
+        return f'scan#{self.pk} for qr#{self.qr_id}'
+
+
 class DisplaySpace(TimeStampedModel):
     """
     전시 공간 모델.

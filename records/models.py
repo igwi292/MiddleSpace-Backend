@@ -222,3 +222,26 @@ class RecordImage(TimeStampedModel):
         if not self.object_key and self.image:
             self.object_key = self.image.name
         super().save(*args, **kwargs)
+
+
+class RecordReport(TimeStampedModel):
+    """방문자가 공개 메모를 신고한 기록."""
+
+    record = models.ForeignKey(
+        'Record',
+        on_delete=models.CASCADE,
+        related_name='reports',
+        verbose_name='기록',
+    )
+    reason = models.CharField(max_length=200, blank=True, verbose_name='신고 사유')
+
+    class Meta:
+        verbose_name = '기록 신고'
+        verbose_name_plural = '기록 신고'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['record', '-created_at'], name='idx_report_record_recent'),
+        ]
+
+    def __str__(self):
+        return f'report#{self.pk} for record#{self.record_id}'

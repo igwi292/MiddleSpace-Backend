@@ -64,6 +64,8 @@ make run              # 개발 서버 실행 → http://localhost:8000/admin/
 | `SECRET_KEY` | Django 시크릿 키 | (필수) |
 | `ALLOWED_HOSTS` | 허용 호스트 | `localhost,127.0.0.1` |
 | `CORS_ALLOWED_ORIGINS` | CORS 허용 오리진 | `http://localhost:3000` |
+| `PUBLIC_BASE_URL` | QR/공유 링크용 사용자 앱 URL | `https://bokbuk.app` |
+| `QR_REDIRECT_BASE_URL` | 동적 QR 리다이렉트용 백엔드 URL. 비우면 요청 호스트 사용 | 빈 값 |
 | `MYSQL_DATABASE` | DB 이름 | `bokbuk_dev` |
 | `MYSQL_USER` | DB 유저 | `bokbuk` |
 | `MYSQL_PASSWORD` | DB 비밀번호 | `bokbuk1234` |

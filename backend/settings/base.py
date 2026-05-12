@@ -160,6 +160,11 @@ AUTH_USER_MODEL = 'accounts.User'
 CORS_ALLOW_CREDENTIALS = True
 # CORS_ALLOWED_ORIGINS / CORS_ALLOWED_ORIGIN_REGEXES : dev.py / prod.py 에서 정의
 
+# 방문자 QR/공유 링크의 기준 URL. 환경별 프론트 도메인으로 설정한다.
+PUBLIC_BASE_URL = env('PUBLIC_BASE_URL', default='https://bokbuk.app')
+# 동적 QR 리다이렉트 URL의 기준 URL. 비워두면 요청 호스트를 사용한다.
+QR_REDIRECT_BASE_URL = env('QR_REDIRECT_BASE_URL', default='')
+
 # ─── DRF ─────────────────────────────────────────────────────────────────────
 
 REST_FRAMEWORK = {
@@ -173,6 +178,7 @@ REST_FRAMEWORK = {
     'PAGE_SIZE': 20,
     'DEFAULT_THROTTLE_RATES': {
         'memory_create': '30/minute',
+        'memory_report': '30/minute',
         'public_upload': '30/minute',
         'login': '5/minute',
         'token_refresh': '30/minute',

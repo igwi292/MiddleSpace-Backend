@@ -5,12 +5,13 @@ Store 모델 grid 자동 채움 + 공개 API 테스트.
 """
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework import status as http_status
 from rest_framework.test import APITestCase
 
-from stores.models import Store
+from stores.models import Store, StoreQRCode, StoreQRCodeScan
+from stores.serializers import StoreSerializer
 
 User = get_user_model()
 
@@ -114,6 +115,107 @@ class StoreHasGridTests(TestCase):
             owner=self.owner, name='없음', slug='none-1',
         )
         self.assertFalse(store.has_grid)
+
+
+class StoreSerializerQRCodeTests(TestCase):
+    def setUp(self):
+        self.owner = make_owner()
+        self.store = Store.objects.create(
+            owner=self.owner,
+            name='홍대',
+            slug='hongdae-store',
+        )
+
+    @override_settings(PUBLIC_BASE_URL='https://beta.example.com')
+    def test_public_url_uses_public_base_url(self):
+        data = StoreSerializer(self.store).data
+        self.assertEqual(data['public_url'], 'https://beta.example.com/s/hongdae-store')
+
+    @override_settings(PUBLIC_BASE_URL='https://beta.example.com/')
+    def test_public_url_strips_trailing_slash(self):
+        data = StoreSerializer(self.store).data
+        self.assertEqual(data['public_url'], 'https://beta.example.com/s/hongdae-store')
+
+    @override_settings(QR_REDIRECT_BASE_URL='https://api.example.com')
+    def test_qr_redirect_url_uses_dynamic_token(self):
+        data = StoreSerializer(self.store).data
+        qr = StoreQRCode.objects.get(store=self.store)
+        self.assertEqual(data['qr_redirect_url'], f'https://api.example.com/q/{qr.token}/')
+
+    @override_settings(QR_REDIRECT_BASE_URL='https://api.example.com/')
+    def test_qr_redirect_url_strips_trailing_slash(self):
+        data = StoreSerializer(self.store).data
+        qr = StoreQRCode.objects.get(store=self.store)
+        self.assertEqual(data['qr_redirect_url'], f'https://api.example.com/q/{qr.token}/')
+
+    @override_settings(QR_REDIRECT_BASE_URL='https://api.example.com')
+    def test_qr_url_encodes_dynamic_redirect_url(self):
+        data = StoreSerializer(self.store).data
+        qr = StoreQRCode.objects.get(store=self.store)
+        self.assertTrue(data['qr_url'].startswith(
+            'https://api.qrserver.com/v1/create-qr-code/?',
+        ))
+        self.assertIn('size=200x200', data['qr_url'])
+        self.assertIn(
+            f'data=https%3A%2F%2Fapi.example.com%2Fq%2F{qr.token}%2F',
+            data['qr_url'],
+        )
+
+    def test_qr_scan_metrics_are_included(self):
+        data = StoreSerializer(self.store).data
+        self.assertEqual(data['qr_scan_count'], 0)
+        self.assertIsNone(data['qr_last_scanned_at'])
+
+
+class StoreQRCodeRedirectAPITests(APITestCase):
+    def setUp(self):
+        self.owner = make_owner()
+        self.store = Store.objects.create(
+            owner=self.owner,
+            name='홍대',
+            slug='hongdae-store',
+        )
+        self.qr = StoreQRCode.objects.create(store=self.store)
+
+    def _url(self, token=None):
+        return reverse('store-qr-redirect', args=[token or self.qr.token])
+
+    @override_settings(PUBLIC_BASE_URL='https://beta.example.com')
+    def test_redirect_records_scan(self):
+        res = self.client.get(
+            self._url(),
+            HTTP_USER_AGENT='scan-agent',
+            REMOTE_ADDR='203.0.113.10',
+        )
+        self.assertEqual(res.status_code, 302)
+        self.assertEqual(res['Location'], 'https://beta.example.com/s/hongdae-store')
+
+        self.qr.refresh_from_db()
+        self.assertEqual(self.qr.scan_count, 1)
+        self.assertIsNotNone(self.qr.last_scanned_at)
+
+        scan = StoreQRCodeScan.objects.get(qr=self.qr)
+        self.assertEqual(scan.user_agent, 'scan-agent')
+        self.assertTrue(scan.ip_hash)
+        self.assertNotEqual(scan.ip_hash, '203.0.113.10')
+
+    def test_inactive_qr_returns_404_without_scan(self):
+        self.qr.is_active = False
+        self.qr.save(update_fields=['is_active'])
+        res = self.client.get(self._url())
+        self.assertEqual(res.status_code, 404)
+        self.assertEqual(StoreQRCodeScan.objects.count(), 0)
+
+    def test_inactive_store_returns_404_without_scan(self):
+        self.store.is_active = False
+        self.store.save(update_fields=['is_active'])
+        res = self.client.get(self._url())
+        self.assertEqual(res.status_code, 404)
+        self.assertEqual(StoreQRCodeScan.objects.count(), 0)
+
+    def test_unknown_token_returns_404(self):
+        res = self.client.get(self._url('00000000-0000-0000-0000-000000000000'))
+        self.assertEqual(res.status_code, 404)
 
 
 # ─────────────────────────────────────────────────
