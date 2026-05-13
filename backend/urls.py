@@ -26,6 +26,7 @@ urlpatterns = [
     path('q/<uuid:token>/', StoreQRCodeRedirectView.as_view(), name='store-qr-redirect'),
     path('api/v1/public/', include('backend.api_public_urls')),
     path('api/v1/owner/', include('backend.api_owner_urls')),
+    path('api/v1/admin/', include('backend.api_admin_urls')),
     path('api/accounts/', include('accounts.urls')),
     path('api/stores/', include('stores.urls')),
     path('api/records/', include('records.urls')),
