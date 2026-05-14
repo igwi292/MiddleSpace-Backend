@@ -14,6 +14,7 @@ records.admin_views
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, permissions, status as http_status
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -46,7 +47,15 @@ class AdminReportListView(generics.ListAPIView):
         )
         status_param = self.request.query_params.get('status')
         if status_param:
-            qs = qs.filter(status=status_param.lower())
+            status_param = status_param.strip().lower()
+            if status_param not in RecordReport.ReportStatus.values:
+                raise ValidationError({
+                    'status': (
+                        f'유효하지 않은 값입니다. '
+                        f'허용: {RecordReport.ReportStatus.values}'
+                    ),
+                })
+            qs = qs.filter(status=status_param)
         return qs
 
 
