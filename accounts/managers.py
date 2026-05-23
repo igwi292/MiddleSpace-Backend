@@ -25,6 +25,7 @@ class CustomUserManager(BaseUserManager):
         extra_fields.setdefault('is_staff', True)
         extra_fields.setdefault('is_superuser', True)
         extra_fields.setdefault('is_active', True)
+        extra_fields.setdefault('user_type', 'owner')  # owner 포털 로그인 허용
 
         if extra_fields.get('is_staff') is not True:
             raise ValueError('슈퍼유저는 is_staff=True여야 합니다.')

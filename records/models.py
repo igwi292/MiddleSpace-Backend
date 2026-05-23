@@ -227,6 +227,11 @@ class RecordImage(TimeStampedModel):
 class RecordReport(TimeStampedModel):
     """방문자가 공개 메모를 신고한 기록."""
 
+    class ReportStatus(models.TextChoices):
+        PENDING = 'pending', '확인 대기'
+        RESOLVED = 'resolved', '처리 완료'
+        DISMISSED = 'dismissed', '반려'
+
     record = models.ForeignKey(
         'Record',
         on_delete=models.CASCADE,
@@ -234,6 +239,12 @@ class RecordReport(TimeStampedModel):
         verbose_name='기록',
     )
     reason = models.CharField(max_length=200, blank=True, verbose_name='신고 사유')
+    status = models.CharField(
+        max_length=10,
+        choices=ReportStatus.choices,
+        default=ReportStatus.PENDING,
+        verbose_name='처리 상태',
+    )
 
     class Meta:
         verbose_name = '기록 신고'
@@ -241,6 +252,7 @@ class RecordReport(TimeStampedModel):
         ordering = ['-created_at']
         indexes = [
             models.Index(fields=['record', '-created_at'], name='idx_report_record_recent'),
+            models.Index(fields=['status', '-created_at'], name='idx_report_status_recent'),
         ]
 
     def __str__(self):

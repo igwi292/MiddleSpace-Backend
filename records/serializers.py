@@ -7,7 +7,7 @@ records.serializers
 from rest_framework import serializers
 
 from common.grid import is_within_bbox
-from records.models import Record, RecordImage
+from records.models import Record, RecordImage, RecordReport
 
 
 class RecordSerializer(serializers.ModelSerializer):
@@ -211,3 +211,40 @@ class OwnerMemorySerializer(PublicMemorySerializer):
 
     def get_report_count(self, obj: Record) -> int:
         return getattr(obj, 'report_count', obj.reports.count())
+
+
+# ─────────────────────────────────────────────────
+# 관리자(Admin) 전용 시리얼라이저
+# ─────────────────────────────────────────────────
+
+
+class AdminReportSerializer(serializers.ModelSerializer):
+    """관리자용 신고 목록 응답."""
+    record_uuid = serializers.UUIDField(source='record.uuid', read_only=True)
+    record_content = serializers.CharField(source='record.content', read_only=True)
+    record_status = serializers.CharField(source='record.status', read_only=True)
+    record_author_nickname = serializers.CharField(source='record.author_nickname', read_only=True)
+    record_store_name = serializers.CharField(source='record.store.name', read_only=True)
+    record_is_deleted = serializers.BooleanField(source='record.is_deleted', read_only=True)
+
+    class Meta:
+        model = RecordReport
+        fields = [
+            'id',
+            'status',
+            'reason',
+            'record_uuid',
+            'record_content',
+            'record_status',
+            'record_author_nickname',
+            'record_store_name',
+            'record_is_deleted',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = fields
+
+
+class AdminReportStatusUpdateSerializer(serializers.Serializer):
+    """관리자 신고 처리 상태 변경 입력."""
+    status = serializers.ChoiceField(choices=RecordReport.ReportStatus.choices)

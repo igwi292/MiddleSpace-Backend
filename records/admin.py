@@ -75,7 +75,8 @@ class RecordImageAdmin(admin.ModelAdmin):
 
 @admin.register(RecordReport)
 class RecordReportAdmin(admin.ModelAdmin):
-    list_display = ('id', 'record', 'reason', 'created_at')
+    list_display = ('id', 'record', 'status', 'reason', 'created_at')
+    list_filter = ('status',)
     list_select_related = ('record',)
     readonly_fields = ('created_at', 'updated_at')
     search_fields = ('record__content', 'reason')
