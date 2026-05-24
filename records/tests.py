@@ -282,8 +282,13 @@ class PublicMemoryListAPITests(APITestCase):
         self.assertEqual(item['content'], 'hello')
 
     def test_orders_by_created_at_desc(self):
+        from datetime import timedelta
+        from django.utils import timezone
         m1 = self._create_memory(37.5562, 126.9230, content='first')
         m2 = self._create_memory(37.5562, 126.9230, content='second')
+        # SQLite는 초 단위 정밀도만 보장하므로 명시적으로 1초 차이를 부여한다.
+        Record.objects.filter(pk=m1.pk).update(created_at=timezone.now() - timedelta(seconds=1))
+        Record.objects.filter(pk=m2.pk).update(created_at=timezone.now())
         res = self.client.get(self._url())
         items = res.json()['items']
         # 가장 최근 생성된 것이 먼저 나옴
