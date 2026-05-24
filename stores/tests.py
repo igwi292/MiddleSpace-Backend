@@ -9,6 +9,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework import status as http_status
 from rest_framework.test import APITestCase
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from stores.models import Store, StoreQRCode, StoreQRCodeScan
 from stores.serializers import StoreSerializer
@@ -309,10 +310,7 @@ class OwnerStoreListAPITests(APITestCase):
         )
 
     def _auth_as(self, user):
-        login = self.client.post(reverse('owner-auth-login'), {
-            'email': user.email, 'password': 'pw',
-        }, format='json').json()
-        return f'Bearer {login["access"]}'
+        return f'Bearer {str(RefreshToken.for_user(user).access_token)}'
 
     def test_returns_only_my_stores(self):
         res = self.client.get(
@@ -346,3 +344,278 @@ class OwnerStoreListAPITests(APITestCase):
             {'place_id', 'slug', 'name', 'is_active',
              'theme', 'require_approval', 'pending_count', 'created_at'},
         )
+
+
+# ─────────────────────────────────────────────────
+# POST /api/v1/owner/stores
+# ─────────────────────────────────────────────────
+
+
+class OwnerStoreCreateAPITests(APITestCase):
+    URL = reverse('owner-store-list')
+
+    def setUp(self):
+        self.owner = make_owner(email='create@example.com')
+
+    def _auth_as(self, user):
+        return f'Bearer {str(RefreshToken.for_user(user).access_token)}'
+
+    def test_create_store_minimal(self):
+        res = self.client.post(
+            self.URL,
+            {'name': '새 매장'},
+            format='json',
+            HTTP_AUTHORIZATION=self._auth_as(self.owner),
+        )
+        self.assertEqual(res.status_code, http_status.HTTP_201_CREATED)
+        data = res.json()
+        self.assertEqual(data['name'], '새 매장')
+        self.assertIn('place_id', data)
+        self.assertIn('slug', data)
+
+    def test_create_store_response_has_required_fields(self):
+        res = self.client.post(
+            self.URL,
+            {'name': '필드 확인 매장'},
+            format='json',
+            HTTP_AUTHORIZATION=self._auth_as(self.owner),
+        )
+        self.assertEqual(res.status_code, http_status.HTTP_201_CREATED)
+        data = res.json()
+        required_fields = {
+            'place_id', 'slug', 'name', 'business_number', 'description',
+            'location', 'theme', 'require_approval', 'is_active',
+            'public_url', 'qr_redirect_url', 'qr_url',
+            'qr_scan_count', 'qr_last_scanned_at',
+            'pending_count', 'created_at', 'updated_at',
+        }
+        self.assertEqual(set(data.keys()), required_fields)
+
+    def test_create_store_with_all_fields(self):
+        res = self.client.post(
+            self.URL,
+            {
+                'name': '풀 매장',
+                'business_number': '123-45-67890',
+                'description': '설명입니다',
+                'location': '서울시 마포구',
+                'theme': 'warm',
+                'require_approval': False,
+                'is_active': True,
+            },
+            format='json',
+            HTTP_AUTHORIZATION=self._auth_as(self.owner),
+        )
+        self.assertEqual(res.status_code, http_status.HTTP_201_CREATED)
+        data = res.json()
+        self.assertEqual(data['business_number'], '123-45-67890')
+        self.assertEqual(data['description'], '설명입니다')
+        self.assertEqual(data['location'], '서울시 마포구')
+        self.assertEqual(data['theme'], 'warm')
+        self.assertFalse(data['require_approval'])
+
+    def test_store_owner_is_request_user(self):
+        self.client.post(
+            self.URL, {'name': '내 매장'}, format='json',
+            HTTP_AUTHORIZATION=self._auth_as(self.owner),
+        )
+        store = Store.objects.get(name='내 매장')
+        self.assertEqual(store.owner, self.owner)
+
+    def test_missing_name_returns_400(self):
+        res = self.client.post(
+            self.URL,
+            {'description': '이름 없음'},
+            format='json',
+            HTTP_AUTHORIZATION=self._auth_as(self.owner),
+        )
+        self.assertEqual(res.status_code, http_status.HTTP_400_BAD_REQUEST)
+
+    def test_no_token_returns_401(self):
+        res = self.client.post(self.URL, {'name': '매장'}, format='json')
+        self.assertEqual(res.status_code, http_status.HTTP_401_UNAUTHORIZED)
+
+    def test_created_store_appears_in_list(self):
+        self.client.post(
+            self.URL, {'name': '리스트 확인'}, format='json',
+            HTTP_AUTHORIZATION=self._auth_as(self.owner),
+        )
+        res = self.client.get(self.URL, HTTP_AUTHORIZATION=self._auth_as(self.owner))
+        names = [s['name'] for s in res.json()]
+        self.assertIn('리스트 확인', names)
+
+
+# ─────────────────────────────────────────────────
+# GET + PATCH /api/v1/owner/stores/{slug}
+# ─────────────────────────────────────────────────
+
+
+class OwnerStoreRetrieveUpdateAPITests(APITestCase):
+    def setUp(self):
+        self.owner = make_owner(email='patch@example.com')
+        self.other = make_owner(email='other-patch@example.com')
+        self.store = Store.objects.create(
+            owner=self.owner, name='원래 이름', slug='patch-store',
+        )
+
+    def _url(self, slug=None):
+        return reverse('owner-store-detail', args=[slug or self.store.slug])
+
+    def _auth_as(self, user):
+        return f'Bearer {str(RefreshToken.for_user(user).access_token)}'
+
+    def test_get_detail_returns_full_fields(self):
+        res = self.client.get(self._url(), HTTP_AUTHORIZATION=self._auth_as(self.owner))
+        self.assertEqual(res.status_code, http_status.HTTP_200_OK)
+        data = res.json()
+        self.assertIn('business_number', data)
+        self.assertIn('public_url', data)
+        self.assertIn('qr_url', data)
+        self.assertIn('updated_at', data)
+
+    def test_patch_name(self):
+        res = self.client.patch(
+            self._url(),
+            {'name': '수정된 이름'},
+            format='json',
+            HTTP_AUTHORIZATION=self._auth_as(self.owner),
+        )
+        self.assertEqual(res.status_code, http_status.HTTP_200_OK)
+        self.assertEqual(res.json()['name'], '수정된 이름')
+
+    def test_patch_multiple_fields(self):
+        res = self.client.patch(
+            self._url(),
+            {'description': '수정된 설명', 'location': '부산 해운대', 'theme': 'cool'},
+            format='json',
+            HTTP_AUTHORIZATION=self._auth_as(self.owner),
+        )
+        self.assertEqual(res.status_code, http_status.HTTP_200_OK)
+        data = res.json()
+        self.assertEqual(data['description'], '수정된 설명')
+        self.assertEqual(data['location'], '부산 해운대')
+        self.assertEqual(data['theme'], 'cool')
+
+    def test_patch_returns_full_detail(self):
+        res = self.client.patch(
+            self._url(),
+            {'description': '수정 확인'},
+            format='json',
+            HTTP_AUTHORIZATION=self._auth_as(self.owner),
+        )
+        self.assertEqual(res.status_code, http_status.HTTP_200_OK)
+        data = res.json()
+        required_fields = {
+            'place_id', 'slug', 'name', 'business_number', 'description',
+            'location', 'theme', 'require_approval', 'is_active',
+            'public_url', 'qr_redirect_url', 'qr_url',
+            'qr_scan_count', 'qr_last_scanned_at',
+            'pending_count', 'created_at', 'updated_at',
+        }
+        self.assertEqual(set(data.keys()), required_fields)
+
+    def test_other_owner_cannot_patch(self):
+        res = self.client.patch(
+            self._url(),
+            {'name': '해킹 시도'},
+            format='json',
+            HTTP_AUTHORIZATION=self._auth_as(self.other),
+        )
+        self.assertEqual(res.status_code, http_status.HTTP_404_NOT_FOUND)
+
+    def test_put_not_allowed(self):
+        res = self.client.put(
+            self._url(),
+            {'name': '완전 교체', 'slug': 'new-slug'},
+            format='json',
+            HTTP_AUTHORIZATION=self._auth_as(self.owner),
+        )
+        self.assertEqual(res.status_code, http_status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    def test_no_token_returns_401(self):
+        res = self.client.patch(self._url(), {'name': '수정'}, format='json')
+        self.assertEqual(res.status_code, http_status.HTTP_401_UNAUTHORIZED)
+
+    def test_unknown_slug_returns_404(self):
+        res = self.client.get(
+            self._url('nonexistent-slug'),
+            HTTP_AUTHORIZATION=self._auth_as(self.owner),
+        )
+        self.assertEqual(res.status_code, http_status.HTTP_404_NOT_FOUND)
+
+
+# ─────────────────────────────────────────────────
+# GET /api/v1/owner/dashboard
+# ─────────────────────────────────────────────────
+
+
+class OwnerDashboardAPITests(APITestCase):
+    URL = reverse('owner-dashboard')
+
+    def setUp(self):
+        self.owner = make_owner(email='dash@example.com')
+        self.other = make_owner(email='dash-other@example.com')
+        self.store = Store.objects.create(
+            owner=self.owner, name='대시보드 매장', slug='dash-store',
+        )
+
+    def _auth_as(self, user):
+        return f'Bearer {str(RefreshToken.for_user(user).access_token)}'
+
+    def test_pending_reports_zero_initially(self):
+        res = self.client.get(self.URL, HTTP_AUTHORIZATION=self._auth_as(self.owner))
+        self.assertEqual(res.status_code, http_status.HTTP_200_OK)
+        self.assertEqual(res.json()['pending_reports'], 0)
+
+    def test_response_has_pending_reports_key(self):
+        res = self.client.get(self.URL, HTTP_AUTHORIZATION=self._auth_as(self.owner))
+        self.assertIn('pending_reports', res.json())
+
+    def test_pending_reports_counts_own_stores_only(self):
+        from records.models import Record, RecordReport
+        own_record = Record.objects.create(store=self.store, content='내 매장 메모')
+        RecordReport.objects.create(record=own_record, reason='신고')
+
+        other_store = Store.objects.create(
+            owner=self.other, name='다른 매장', slug='other-dash-store',
+        )
+        other_record = Record.objects.create(store=other_store, content='다른 매장 메모')
+        RecordReport.objects.create(record=other_record, reason='다른 신고')
+
+        res = self.client.get(self.URL, HTTP_AUTHORIZATION=self._auth_as(self.owner))
+        self.assertEqual(res.status_code, http_status.HTTP_200_OK)
+        self.assertEqual(res.json()['pending_reports'], 1)
+
+    def test_resolved_reports_not_counted(self):
+        from records.models import Record, RecordReport
+        record = Record.objects.create(store=self.store, content='해결된 신고 메모')
+        RecordReport.objects.create(record=record, reason='신고', status='resolved')
+
+        res = self.client.get(self.URL, HTTP_AUTHORIZATION=self._auth_as(self.owner))
+        self.assertEqual(res.status_code, http_status.HTTP_200_OK)
+        self.assertEqual(res.json()['pending_reports'], 0)
+
+    def test_dismissed_reports_not_counted(self):
+        from records.models import Record, RecordReport
+        record = Record.objects.create(store=self.store, content='반려된 신고 메모')
+        RecordReport.objects.create(record=record, reason='신고', status='dismissed')
+
+        res = self.client.get(self.URL, HTTP_AUTHORIZATION=self._auth_as(self.owner))
+        self.assertEqual(res.json()['pending_reports'], 0)
+
+    def test_multiple_pending_reports_summed(self):
+        from records.models import Record, RecordReport
+        store2 = Store.objects.create(
+            owner=self.owner, name='두 번째 매장', slug='dash-store-2',
+        )
+        r1 = Record.objects.create(store=self.store, content='메모1')
+        r2 = Record.objects.create(store=store2, content='메모2')
+        RecordReport.objects.create(record=r1, reason='신고1')
+        RecordReport.objects.create(record=r2, reason='신고2')
+
+        res = self.client.get(self.URL, HTTP_AUTHORIZATION=self._auth_as(self.owner))
+        self.assertEqual(res.json()['pending_reports'], 2)
+
+    def test_no_token_returns_401(self):
+        res = self.client.get(self.URL)
+        self.assertEqual(res.status_code, http_status.HTTP_401_UNAUTHORIZED)

@@ -70,7 +70,54 @@ class OwnerStoreSerializer(serializers.ModelSerializer):
         ]
 
     def get_pending_count(self, obj: Store) -> int:
-        return obj.records(manager='objects').filter(status='pending').count()
+        return obj.records.filter(status='pending').count()
+
+
+class OwnerStoreDetailSerializer(serializers.ModelSerializer):
+    """사장님 매장 생성·수정·상세 조회용. QR·공개 URL 포함."""
+    place_id = serializers.UUIDField(source='uuid', read_only=True)
+    public_url = serializers.SerializerMethodField()
+    qr_redirect_url = serializers.SerializerMethodField()
+    qr_url = serializers.SerializerMethodField()
+    qr_scan_count = serializers.SerializerMethodField()
+    qr_last_scanned_at = serializers.SerializerMethodField()
+    pending_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Store
+        fields = [
+            'place_id', 'slug', 'name', 'business_number',
+            'description', 'location', 'theme',
+            'require_approval', 'is_active',
+            'public_url', 'qr_redirect_url', 'qr_url',
+            'qr_scan_count', 'qr_last_scanned_at',
+            'pending_count', 'created_at', 'updated_at',
+        ]
+        read_only_fields = [
+            'place_id', 'slug', 'public_url', 'qr_redirect_url',
+            'qr_url', 'qr_scan_count', 'qr_last_scanned_at',
+            'pending_count', 'created_at', 'updated_at',
+        ]
+
+    def get_public_url(self, obj):
+        return build_store_public_url(obj)
+
+    def get_qr_redirect_url(self, obj):
+        request = self.context.get('request')
+        return build_qr_redirect_url(get_store_qr(obj), request=request)
+
+    def get_qr_url(self, obj):
+        query = urlencode({'size': '200x200', 'data': self.get_qr_redirect_url(obj)})
+        return f'https://api.qrserver.com/v1/create-qr-code/?{query}'
+
+    def get_qr_scan_count(self, obj):
+        return get_store_qr(obj).scan_count
+
+    def get_qr_last_scanned_at(self, obj):
+        return get_store_qr(obj).last_scanned_at
+
+    def get_pending_count(self, obj: Store) -> int:
+        return obj.records.filter(status='pending').count()
 
 
 class PublicPlaceSerializer(serializers.ModelSerializer):

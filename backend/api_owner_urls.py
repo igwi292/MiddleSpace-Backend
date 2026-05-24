@@ -27,7 +27,11 @@ from records.owner_views import (
     OwnerMemoryRejectView,
     OwnerStoreMemoryListView,
 )
-from stores.owner_views import OwnerStoreListView
+from stores.owner_views import (
+    OwnerDashboardView,
+    OwnerStoreListCreateView,
+    OwnerStoreRetrieveUpdateView,
+)
 
 
 urlpatterns = [
@@ -50,10 +54,16 @@ urlpatterns = [
     path('me/', MeView.as_view(), name='owner-me'),
     path('account/', OwnerAccountView.as_view(), name='owner-account'),
 
-    # 매장 - 여기도 끝에 / 추가
-    path('stores/', OwnerStoreListView.as_view(), name='owner-store-list'),
+    # 대시보드 통계
+    path('dashboard/', OwnerDashboardView.as_view(), name='owner-dashboard'),
+
+    # 매장 목록 + 생성
+    path('stores/', OwnerStoreListCreateView.as_view(), name='owner-store-list'),
+    # 매장 상세 + 수정
+    path('stores/<slug:slug>/', OwnerStoreRetrieveUpdateView.as_view(), name='owner-store-detail'),
+    # 매장별 메모 목록
     path(
-        'stores/<slug:slug>/memories/', # 여기도 끝에 /
+        'stores/<slug:slug>/memories/',
         OwnerStoreMemoryListView.as_view(),
         name='owner-store-memory-list',
     ),
@@ -75,7 +85,7 @@ urlpatterns = [
         name='owner-memory-hide',
     ),
     path(
-        'memories/<uuid:uuid>/', # 여기도 끝에 /
+        'memories/<uuid:uuid>/',
         OwnerMemoryDeleteView.as_view(),
         name='owner-memory-delete',
     ),
