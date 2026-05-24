@@ -52,7 +52,7 @@ urlpatterns = [
     path('auth/verify-email/request/', EmailVerificationRequestView.as_view(), name='owner-verify-email-request'),
     path('auth/verify-email/confirm/', EmailVerificationConfirmView.as_view(), name='owner-verify-email-confirm'),
 
-    path('me/', MeView.as_view(), name='owner-me'),
+    path('accounts/me/', MeView.as_view(), name='owner-me'),
     path('account/', OwnerAccountView.as_view(), name='owner-account'),
 
     # 대시보드 통계
