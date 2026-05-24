@@ -24,6 +24,7 @@ from records.owner_views import (
     OwnerMemoryApproveView,
     OwnerMemoryDeleteView,
     OwnerMemoryHideView,
+    OwnerMemoryListView,
     OwnerMemoryRejectView,
     OwnerStoreMemoryListView,
 )
@@ -67,6 +68,9 @@ urlpatterns = [
         OwnerStoreMemoryListView.as_view(),
         name='owner-store-memory-list',
     ),
+
+    # 전 매장 통합 메모 목록
+    path('memories/', OwnerMemoryListView.as_view(), name='owner-memory-list'),
 
     # 메모 액션 - 마찬가지로 끝에 /
     path(

@@ -748,6 +748,175 @@ class OwnerMemoryActionTests(APITestCase):
         self.assertEqual(res.status_code, 404)
 
 
+# ─────────────────────────────────────────────────
+# 액션 시 신고 자동 처리 정책
+# ─────────────────────────────────────────────────
+
+
+class OwnerMemoryActionReportResolutionTests(APITestCase):
+    """approve/reject → dismissed, hide/delete → resolved."""
+
+    def setUp(self):
+        self.owner = make_owner(email='report-res@example.com')
+        self.store = make_store_with_grid(self.owner, slug='rep-store', require_approval=True)
+        self.memory = Record.objects.create(
+            store=self.store, content='신고 있는 메모',
+            latitude=37.5562, longitude=126.9230,
+        )
+        self.auth = auth_header_for(self.client, self.owner)
+        # pending 신고 2건 생성
+        self.r1 = RecordReport.objects.create(record=self.memory, reason='신고1')
+        self.r2 = RecordReport.objects.create(record=self.memory, reason='신고2')
+
+    def _act(self, action: str):
+        url = reverse(f'owner-memory-{action}', args=[self.memory.uuid])
+        if action == 'delete':
+            return self.client.delete(url, HTTP_AUTHORIZATION=self.auth)
+        return self.client.post(url, {}, HTTP_AUTHORIZATION=self.auth)
+
+    def _refresh_reports(self):
+        self.r1.refresh_from_db()
+        self.r2.refresh_from_db()
+
+    def test_approve_dismisses_pending_reports(self):
+        self._act('approve')
+        self._refresh_reports()
+        self.assertEqual(self.r1.status, RecordReport.ReportStatus.DISMISSED)
+        self.assertEqual(self.r2.status, RecordReport.ReportStatus.DISMISSED)
+
+    def test_reject_dismisses_pending_reports(self):
+        self._act('reject')
+        self._refresh_reports()
+        self.assertEqual(self.r1.status, RecordReport.ReportStatus.DISMISSED)
+        self.assertEqual(self.r2.status, RecordReport.ReportStatus.DISMISSED)
+
+    def test_hide_resolves_pending_reports(self):
+        self._act('hide')
+        self._refresh_reports()
+        self.assertEqual(self.r1.status, RecordReport.ReportStatus.RESOLVED)
+        self.assertEqual(self.r2.status, RecordReport.ReportStatus.RESOLVED)
+
+    def test_delete_resolves_pending_reports(self):
+        self._act('delete')
+        self._refresh_reports()
+        self.assertEqual(self.r1.status, RecordReport.ReportStatus.RESOLVED)
+        self.assertEqual(self.r2.status, RecordReport.ReportStatus.RESOLVED)
+
+    def test_already_resolved_report_not_changed_by_approve(self):
+        self.r1.status = RecordReport.ReportStatus.RESOLVED
+        self.r1.save(update_fields=['status'])
+        self._act('approve')
+        self.r1.refresh_from_db()
+        # 이미 처리된 신고는 approve 액션으로 dismissed가 되면 안 됨
+        self.assertEqual(self.r1.status, RecordReport.ReportStatus.RESOLVED)
+
+    def test_already_dismissed_report_not_changed_by_hide(self):
+        self.r2.status = RecordReport.ReportStatus.DISMISSED
+        self.r2.save(update_fields=['status'])
+        self._act('hide')
+        self.r2.refresh_from_db()
+        self.assertEqual(self.r2.status, RecordReport.ReportStatus.DISMISSED)
+
+    def test_action_without_pending_reports_succeeds(self):
+        RecordReport.objects.filter(record=self.memory).delete()
+        res = self._act('approve')
+        self.assertEqual(res.status_code, 200)
+
+    def test_memory_status_and_report_update_are_atomic(self):
+        """memory 상태 변경과 신고 처리가 하나의 트랜잭션으로 묶임을 간접 검증."""
+        res = self._act('approve')
+        self.assertEqual(res.status_code, 200)
+        self.memory.refresh_from_db()
+        self._refresh_reports()
+        # 둘 다 반영되어 있어야 함
+        self.assertEqual(self.memory.status, Record.Status.APPROVED)
+        self.assertEqual(self.r1.status, RecordReport.ReportStatus.DISMISSED)
+
+
+# ─────────────────────────────────────────────────
+# GET /api/v1/owner/memories/ — 전 매장 통합 조회
+# ─────────────────────────────────────────────────
+
+
+class OwnerMemoryListAPITests(APITestCase):
+    URL = reverse('owner-memory-list')
+
+    def setUp(self):
+        self.owner = make_owner(email='allm@example.com')
+        self.other = make_owner(email='allm-other@example.com')
+        self.store1 = make_store_with_grid(self.owner, slug='allm-store1', require_approval=True)
+        self.store2 = Store.objects.create(
+            owner=self.owner, name='두 번째 매장', slug='allm-store2',
+        )
+        self.other_store = Store.objects.create(
+            owner=self.other, name='타인 매장', slug='allm-other-store',
+        )
+        self.auth = auth_header_for(self.client, self.owner)
+        self.other_auth = auth_header_for(self.client, self.other)
+
+        self.m1 = Record.objects.create(
+            store=self.store1, content='매장1 메모',
+            latitude=37.5562, longitude=126.9230,
+        )
+        self.m2 = Record.objects.create(
+            store=self.store2, content='매장2 메모',
+        )
+        self.other_m = Record.objects.create(
+            store=self.other_store, content='타인 매장 메모',
+        )
+
+    def test_returns_all_own_store_memories(self):
+        res = self.client.get(self.URL, HTTP_AUTHORIZATION=self.auth)
+        self.assertEqual(res.status_code, 200)
+        ids = {item['id'] for item in res.json()['items']}
+        self.assertIn(str(self.m1.uuid), ids)
+        self.assertIn(str(self.m2.uuid), ids)
+
+    def test_does_not_return_other_owner_memories(self):
+        res = self.client.get(self.URL, HTTP_AUTHORIZATION=self.auth)
+        ids = {item['id'] for item in res.json()['items']}
+        self.assertNotIn(str(self.other_m.uuid), ids)
+
+    def test_status_filter_pending(self):
+        # m1, m2 모두 require_approval=True 이므로 pending
+        # store2는 require_approval 기본값 True → m2도 pending
+        res = self.client.get(
+            self.URL + '?status=PENDING',
+            HTTP_AUTHORIZATION=self.auth,
+        )
+        self.assertEqual(res.status_code, 200)
+        items = res.json()['items']
+        self.assertTrue(all(i['status'] == 'PENDING' for i in items))
+
+    def test_response_shape(self):
+        res = self.client.get(self.URL, HTTP_AUTHORIZATION=self.auth)
+        self.assertIn('items', res.json())
+        item = res.json()['items'][0]
+        self.assertIn('status', item)
+        self.assertIn('report_count', item)
+        self.assertIn('is_deleted', item)
+        self.assertIn('updated_at', item)
+
+    def test_no_auth_returns_401(self):
+        res = self.client.get(self.URL)
+        self.assertEqual(res.status_code, 401)
+
+    def test_other_owner_sees_own_memories_only(self):
+        res = self.client.get(self.URL, HTTP_AUTHORIZATION=self.other_auth)
+        ids = {item['id'] for item in res.json()['items']}
+        self.assertIn(str(self.other_m.uuid), ids)
+        self.assertNotIn(str(self.m1.uuid), ids)
+
+    def test_report_count_included(self):
+        RecordReport.objects.create(record=self.m1, reason='신고')
+        res = self.client.get(
+            self.URL + '?status=PENDING',
+            HTTP_AUTHORIZATION=self.auth,
+        )
+        items = {i['id']: i for i in res.json()['items']}
+        self.assertEqual(items[str(self.m1.uuid)]['report_count'], 1)
+
+
 class OwnerVisitorPermissionTests(APITestCase):
     """visitor 토큰으로는 owner 엔드포인트 접근 불가.
     visitor는 어떤 login 경로로도 토큰을 받을 수 없으므로 simplejwt로 강제 발급."""
@@ -766,9 +935,16 @@ class OwnerVisitorPermissionTests(APITestCase):
         res = self.client.get(reverse('owner-store-list'), HTTP_AUTHORIZATION=self.auth)
         self.assertEqual(res.status_code, 403)
 
-    def test_owner_memory_list_rejects_visitor(self):
+    def test_owner_store_memory_list_rejects_visitor(self):
         res = self.client.get(
             reverse('owner-store-memory-list', args=['any-slug']),
+            HTTP_AUTHORIZATION=self.auth,
+        )
+        self.assertEqual(res.status_code, 403)
+
+    def test_owner_memory_list_rejects_visitor(self):
+        res = self.client.get(
+            reverse('owner-memory-list'),
             HTTP_AUTHORIZATION=self.auth,
         )
         self.assertEqual(res.status_code, 403)

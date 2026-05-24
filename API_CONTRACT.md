@@ -205,6 +205,73 @@
 
 ---
 
+## Memories (통합 조회)
+
+### `GET /api/v1/owner/memories/`
+
+사장님이 소유한 **모든 매장의 메모**를 한 번에 조회합니다. 매장별 조회(`/stores/{slug}/memories/`)와 달리 전체 매장을 대상으로 합니다.
+
+**Query Parameters**
+
+| 파라미터 | 타입 | 설명 |
+|----------|------|------|
+| `status` | `string` | 상태 필터 (`PENDING` / `APPROVED` / `REJECTED` / `HIDDEN`, 대소문자 무관). 미입력 시 전체 반환. |
+
+**Response `200 OK`**
+
+```json
+{
+  "items": [
+    {
+      "id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+      "grid_cell": {"grid_x": 8, "grid_y": 11},
+      "point": {"lat": 37.5562, "lng": 126.923},
+      "anchor": null,
+      "author_nickname": "지나가는 손님",
+      "content": "오늘 날씨가 너무 좋아요!",
+      "status": "PENDING",
+      "sticker_type": "HEART",
+      "images": [],
+      "report_count": 2,
+      "is_deleted": false,
+      "created_at": "2026-05-24T10:00:00+09:00",
+      "updated_at": "2026-05-24T10:00:00+09:00"
+    }
+  ]
+}
+```
+
+| 필드 | 타입 | 설명 |
+|------|------|------|
+| `items` | `array` | 메모 목록 (최대 1,000건, 최신순) |
+| `items[].id` | `string (uuid)` | 메모 고유 ID |
+| `items[].status` | `string` | 상태 (`PENDING` / `APPROVED` / `REJECTED` / `HIDDEN`) |
+| `items[].report_count` | `integer` | 해당 메모의 총 신고 수 |
+| `items[].is_deleted` | `boolean` | 소프트 삭제 여부 |
+| `items[].updated_at` | `string (ISO 8601)` | 마지막 수정일시 |
+
+**Error Responses**
+
+| 상태 코드 | 조건 |
+|-----------|------|
+| `401 Unauthorized` | 인증 토큰 없음 |
+| `403 Forbidden` | owner 권한 없음 |
+
+---
+
+## Memory Actions — 신고 자동 처리 정책
+
+사장님이 메모에 액션을 취하면 해당 메모에 연결된 **`pending` 상태의 신고가 자동 처리**됩니다. 이미 처리된 신고(`resolved` / `dismissed`)는 변경되지 않습니다. 메모 상태 변경과 신고 처리는 하나의 DB 트랜잭션으로 묶입니다.
+
+| 액션 | 엔드포인트 | 신고 자동 처리 |
+|------|-----------|--------------|
+| approve | `POST /memories/{uuid}/approve/` | `pending` → `dismissed` |
+| reject  | `POST /memories/{uuid}/reject/`  | `pending` → `dismissed` |
+| hide    | `POST /memories/{uuid}/hide/`    | `pending` → `resolved` |
+| delete  | `DELETE /memories/{uuid}/`       | `pending` → `resolved` |
+
+---
+
 ## 참고
 
 - **slug**는 `POST` 생성 시 자동 부여되며 이후 변경 불가 (read-only).
