@@ -54,7 +54,7 @@ class OwnerStoreRetrieveUpdateView(generics.RetrieveUpdateAPIView):
 
 class OwnerDashboardView(generics.GenericAPIView):
     """
-    GET /api/v1/owner/dashboard/  대시보드 집계 통계.
+    GET /api/v1/owner/accounts/dashboard/stats/  대시보드 집계 통계.
 
     pending_reports: 내 매장에 접수된 대기 중 신고 총합.
     """

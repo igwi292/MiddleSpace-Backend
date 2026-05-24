@@ -545,7 +545,7 @@ class OwnerStoreRetrieveUpdateAPITests(APITestCase):
 
 
 # ─────────────────────────────────────────────────
-# GET /api/v1/owner/dashboard
+# GET /api/v1/owner/accounts/dashboard/stats/
 # ─────────────────────────────────────────────────
 
 

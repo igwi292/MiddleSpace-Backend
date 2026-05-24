@@ -56,7 +56,7 @@ urlpatterns = [
     path('account/', OwnerAccountView.as_view(), name='owner-account'),
 
     # 대시보드 통계
-    path('dashboard/', OwnerDashboardView.as_view(), name='owner-dashboard'),
+    path('accounts/dashboard/stats/', OwnerDashboardView.as_view(), name='owner-dashboard'),
 
     # 매장 목록 + 생성
     path('stores/', OwnerStoreListCreateView.as_view(), name='owner-store-list'),
