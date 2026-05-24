@@ -248,3 +248,42 @@ class AdminReportSerializer(serializers.ModelSerializer):
 class AdminReportStatusUpdateSerializer(serializers.Serializer):
     """관리자 신고 처리 상태 변경 입력."""
     status = serializers.ChoiceField(choices=RecordReport.ReportStatus.choices)
+
+
+# ─────────────────────────────────────────────────
+# 사장님(Owner) 전용 신고 시리얼라이저
+# ─────────────────────────────────────────────────
+
+
+class OwnerReportSerializer(serializers.ModelSerializer):
+    """사장님이 자기 매장 메모의 신고를 조회할 때 사용."""
+    record_uuid = serializers.UUIDField(source='record.uuid', read_only=True)
+    record_content = serializers.CharField(source='record.content', read_only=True)
+    record_status = serializers.CharField(source='record.status', read_only=True)
+    record_store_name = serializers.CharField(source='record.store.name', read_only=True)
+    record_store_slug = serializers.CharField(source='record.store.slug', read_only=True)
+
+    class Meta:
+        model = RecordReport
+        fields = [
+            'id',
+            'status',
+            'reason',
+            'record_uuid',
+            'record_content',
+            'record_status',
+            'record_store_name',
+            'record_store_slug',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = fields
+
+
+class OwnerReportStatusUpdateSerializer(serializers.Serializer):
+    """사장님 신고 처리 상태 변경 입력. pending만 resolved/dismissed로 전환 가능."""
+    ALLOWED = [
+        RecordReport.ReportStatus.RESOLVED,
+        RecordReport.ReportStatus.DISMISSED,
+    ]
+    status = serializers.ChoiceField(choices=ALLOWED)

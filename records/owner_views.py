@@ -22,7 +22,7 @@ from rest_framework.views import APIView
 
 from accounts.permissions import IsOwner
 from records.models import Record, RecordReport
-from records.serializers import OwnerMemorySerializer
+from records.serializers import OwnerMemorySerializer, OwnerReportSerializer, OwnerReportStatusUpdateSerializer
 from stores.models import Store
 
 
@@ -170,3 +170,53 @@ class OwnerMemoryDeleteView(APIView):
                 status=RecordReport.ReportStatus.PENDING,
             ).update(status=RecordReport.ReportStatus.RESOLVED)
         return Response(status=http_status.HTTP_204_NO_CONTENT)
+
+
+# ─────────────────────────────────────────────────
+# 신고(Report) 관리
+# ─────────────────────────────────────────────────
+
+
+class OwnerReportListView(APIView):
+    """
+    GET /api/v1/owner/reports/
+    사장님이 소유한 매장의 메모에 달린 신고 목록.
+    - ?status=pending|resolved|dismissed 필터 가능
+    - 최신순 정렬
+    """
+
+    permission_classes = [permissions.IsAuthenticated, IsOwner]
+
+    def get(self, request):
+        qs = (
+            RecordReport.objects
+            .filter(record__store__owner=request.user)
+            .select_related('record', 'record__store')
+            .order_by('-created_at')
+        )
+        status_param = request.query_params.get('status')
+        if status_param:
+            qs = qs.filter(status=status_param.lower())
+        serializer = OwnerReportSerializer(qs, many=True)
+        return Response({'items': serializer.data})
+
+
+class OwnerReportStatusUpdateView(APIView):
+    """
+    PATCH /api/v1/owner/reports/{id}/
+    신고 상태를 resolved(처리 완료) 또는 dismissed(반려)로 변경.
+    본인 매장 신고가 아니면 404.
+    """
+
+    permission_classes = [permissions.IsAuthenticated, IsOwner]
+
+    def patch(self, request, pk):
+        report = get_object_or_404(
+            RecordReport.objects.filter(record__store__owner=request.user),
+            pk=pk,
+        )
+        serializer = OwnerReportStatusUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        report.status = serializer.validated_data['status']
+        report.save(update_fields=['status', 'updated_at'])
+        return Response(OwnerReportSerializer(report).data)

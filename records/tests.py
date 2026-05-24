@@ -973,3 +973,120 @@ class OwnerVisitorPermissionTests(APITestCase):
         self.assertEqual(res.status_code, 403)
         detail = res.json().get('detail', '')
         self.assertNotIn('owner', detail.lower())
+
+
+# ─────────────────────────────────────────────────
+# GET  /api/v1/owner/reports/
+# PATCH /api/v1/owner/reports/{id}/
+# ─────────────────────────────────────────────────
+
+
+class OwnerReportListAPITests(APITestCase):
+    URL = reverse('owner-report-list')
+
+    def setUp(self):
+        self.owner = make_owner(email='rpt@example.com')
+        self.other = make_owner(email='rpt-other@example.com')
+        self.store = Store.objects.create(owner=self.owner, name='신고 매장', slug='rpt-store')
+        self.other_store = Store.objects.create(owner=self.other, name='타인 매장', slug='rpt-other-store')
+
+        self.memory = Record.objects.create(store=self.store, content='내 메모')
+        self.other_memory = Record.objects.create(store=self.other_store, content='타인 메모')
+
+        self.report = RecordReport.objects.create(record=self.memory, reason='욕설')
+        self.other_report = RecordReport.objects.create(record=self.other_memory, reason='스팸')
+
+        self.auth = auth_header_for(self.client, self.owner)
+        self.other_auth = auth_header_for(self.client, self.other)
+
+    def test_returns_only_own_store_reports(self):
+        res = self.client.get(self.URL, HTTP_AUTHORIZATION=self.auth)
+        self.assertEqual(res.status_code, 200)
+        ids = {item['id'] for item in res.json()['items']}
+        self.assertIn(self.report.id, ids)
+        self.assertNotIn(self.other_report.id, ids)
+
+    def test_status_filter_pending(self):
+        RecordReport.objects.create(
+            record=self.memory, reason='다른', status=RecordReport.ReportStatus.RESOLVED,
+        )
+        res = self.client.get(self.URL + '?status=pending', HTTP_AUTHORIZATION=self.auth)
+        self.assertEqual(res.status_code, 200)
+        statuses = {item['status'] for item in res.json()['items']}
+        self.assertEqual(statuses, {'pending'})
+
+    def test_no_token_returns_401(self):
+        res = self.client.get(self.URL)
+        self.assertEqual(res.status_code, 401)
+
+    def test_visitor_token_returns_403(self):
+        visitor = User.objects.create_user(
+            email='visitor-rpt@example.com', password='pw',
+        )
+        auth = auth_header_for(self.client, visitor)
+        res = self.client.get(self.URL, HTTP_AUTHORIZATION=auth)
+        self.assertEqual(res.status_code, 403)
+
+    def test_response_fields(self):
+        res = self.client.get(self.URL, HTTP_AUTHORIZATION=self.auth)
+        item = res.json()['items'][0]
+        for field in ('id', 'status', 'reason', 'record_uuid', 'record_content',
+                      'record_store_name', 'record_store_slug', 'created_at'):
+            self.assertIn(field, item)
+
+
+class OwnerReportStatusUpdateAPITests(APITestCase):
+    def setUp(self):
+        self.owner = make_owner(email='rpt-upd@example.com')
+        self.other = make_owner(email='rpt-upd-other@example.com')
+        self.store = Store.objects.create(owner=self.owner, name='매장', slug='rpt-upd-store')
+        self.other_store = Store.objects.create(owner=self.other, name='타인', slug='rpt-upd-other-store')
+
+        self.memory = Record.objects.create(store=self.store, content='메모')
+        self.other_memory = Record.objects.create(store=self.other_store, content='타인 메모')
+
+        self.report = RecordReport.objects.create(record=self.memory, reason='신고')
+        self.other_report = RecordReport.objects.create(record=self.other_memory, reason='타인 신고')
+
+        self.auth = auth_header_for(self.client, self.owner)
+
+    def _url(self, pk):
+        return reverse('owner-report-detail', args=[pk])
+
+    def test_patch_resolved(self):
+        res = self.client.patch(
+            self._url(self.report.id), {'status': 'resolved'},
+            HTTP_AUTHORIZATION=self.auth, format='json',
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()['status'], 'resolved')
+        self.report.refresh_from_db()
+        self.assertEqual(self.report.status, RecordReport.ReportStatus.RESOLVED)
+
+    def test_patch_dismissed(self):
+        res = self.client.patch(
+            self._url(self.report.id), {'status': 'dismissed'},
+            HTTP_AUTHORIZATION=self.auth, format='json',
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()['status'], 'dismissed')
+
+    def test_cannot_set_pending(self):
+        res = self.client.patch(
+            self._url(self.report.id), {'status': 'pending'},
+            HTTP_AUTHORIZATION=self.auth, format='json',
+        )
+        self.assertEqual(res.status_code, 400)
+
+    def test_other_owner_report_returns_404(self):
+        res = self.client.patch(
+            self._url(self.other_report.id), {'status': 'resolved'},
+            HTTP_AUTHORIZATION=self.auth, format='json',
+        )
+        self.assertEqual(res.status_code, 404)
+
+    def test_no_token_returns_401(self):
+        res = self.client.patch(
+            self._url(self.report.id), {'status': 'resolved'}, format='json',
+        )
+        self.assertEqual(res.status_code, 401)

@@ -26,6 +26,8 @@ from records.owner_views import (
     OwnerMemoryHideView,
     OwnerMemoryListView,
     OwnerMemoryRejectView,
+    OwnerReportListView,
+    OwnerReportStatusUpdateView,
     OwnerStoreMemoryListView,
 )
 from stores.owner_views import (
@@ -93,4 +95,8 @@ urlpatterns = [
         OwnerMemoryDeleteView.as_view(),
         name='owner-memory-delete',
     ),
+
+    # 신고 목록 + 상태 변경
+    path('reports/', OwnerReportListView.as_view(), name='owner-report-list'),
+    path('reports/<int:pk>/', OwnerReportStatusUpdateView.as_view(), name='owner-report-detail'),
 ]
