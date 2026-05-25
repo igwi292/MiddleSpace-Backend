@@ -63,10 +63,10 @@ urlpatterns = [
     # 매장 목록 + 생성
     path('stores/', OwnerStoreListCreateView.as_view(), name='owner-store-list'),
     # 매장 상세 + 수정
-    path('stores/<slug:slug>/', OwnerStoreRetrieveUpdateView.as_view(), name='owner-store-detail'),
+    path('stores/<str:slug>/', OwnerStoreRetrieveUpdateView.as_view(), name='owner-store-detail'),
     # 매장별 메모 목록
     path(
-        'stores/<slug:slug>/memories/',
+        'stores/<str:slug>/memories/',
         OwnerStoreMemoryListView.as_view(),
         name='owner-store-memory-list',
     ),
