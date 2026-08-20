@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 from rest_framework import serializers
 
-from stores.models import Store
+from stores.models import Store, StoreAnchor
 from stores.qr import build_qr_redirect_url, build_store_public_url, get_store_qr
 
 
@@ -185,3 +185,57 @@ class PublicPlaceSerializer(serializers.ModelSerializer):
             'm_per_deg_lat': obj.m_per_deg_lat,
             'm_per_deg_lng': obj.m_per_deg_lng,
         }
+
+
+# ─────────────────────────────────────────────────
+# StoreAnchor — 점주가 배치하는 AR 콘텐츠
+# ─────────────────────────────────────────────────
+
+
+class StoreAnchorSerializer(serializers.ModelSerializer):
+    """
+    StoreAnchor 공통 시리얼라이저 (owner/public 모두 사용).
+    좌표계는 Record.anchor_x/y/z와 동일: 매장 마커 origin 기준 상대 미터.
+    """
+    id = serializers.UUIDField(source='uuid', read_only=True)
+    image_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StoreAnchor
+        fields = [
+            'id', 'anchor_type', 'title', 'body', 'image', 'image_url',
+            'anchor_x', 'anchor_y', 'anchor_z',
+            'rotation_y', 'scale',
+            'sort_order', 'is_active',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = ['id', 'image_url', 'created_at', 'updated_at']
+        extra_kwargs = {
+            'image': {'write_only': True, 'required': False, 'allow_null': True},
+        }
+
+    def get_image_url(self, obj: StoreAnchor):
+        if not obj.image:
+            return None
+        request = self.context.get('request')
+        url = obj.image.url
+        return request.build_absolute_uri(url) if request is not None else url
+
+
+# ─────────────────────────────────────────────────
+# Owner용 QR 조회
+# ─────────────────────────────────────────────────
+
+
+class OwnerStoreQRSerializer(serializers.Serializer):
+    """
+    점주가 매장 QR 상태를 조회할 때 사용.
+    qr_image_url은 외부 QR 이미지 생성 서비스(api.qrserver.com)로 URL만 반환한다
+    — StoreSerializer/OwnerStoreDetailSerializer와 동일한 방식(신규 의존성 없음).
+    """
+    token = serializers.UUIDField()
+    qr_image_url = serializers.URLField()
+    landing_url = serializers.URLField()
+    scan_count = serializers.IntegerField()
+    last_scanned_at = serializers.DateTimeField(allow_null=True)
+    is_active = serializers.BooleanField()

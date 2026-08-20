@@ -4,17 +4,24 @@ stores.views
 공개 매장 조회와 관리자용 매장 CRUD 뷰.
 """
 
+from collections import Counter
+
 from django.db.models import F
 from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 from django.views import View
 from rest_framework import generics, mixins, permissions, viewsets
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from accounts.permissions import IsOwner, IsStoreOwner
 from stores.models import Store, StoreQRCode, StoreQRCodeScan
 from stores.qr import build_store_public_url
-from stores.serializers import PublicPlaceSerializer, StoreSerializer
+from stores.serializers import PublicPlaceSerializer, StoreAnchorSerializer, StoreSerializer
+
+
+VIBE_TOP_KEYWORDS = 20
 
 
 class StoreViewSet(
@@ -82,3 +89,66 @@ class StoreQRCodeRedirectView(View):
             if forwarded else request.META.get('REMOTE_ADDR', '')
         )
         return salted_hmac('store_qr_scan_ip', ip).hexdigest() if ip else ''
+
+
+class PublicAnchorListView(APIView):
+    """
+    GET /api/v1/public/places/{slug}/anchors/
+    is_active=True 앵커만 반환. 응답 형태는 public memories와 동일 ({items: [...]}).
+    """
+
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request, slug):
+        store = get_object_or_404(Store, slug=slug, is_active=True)
+        qs = store.anchors.filter(is_active=True)
+        serializer = StoreAnchorSerializer(qs, many=True, context={'request': request})
+        return Response({'items': serializer.data})
+
+
+class PublicVibeView(APIView):
+    """
+    GET /api/v1/public/places/{slug}/vibe/
+    approved & is_deleted=False & ai_analyzed_at IS NOT NULL 메모만 집계.
+    - keywords: ai_keywords(list)를 flatten 후 상위 VIBE_TOP_KEYWORDS 개
+    - sentiment_ratio: positive/neutral/negative 각 비율 (총합 1.0, 없으면 0.0)
+    """
+
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request, slug):
+        from records.models import Record
+
+        store = get_object_or_404(Store, slug=slug, is_active=True)
+        rows = (
+            Record.objects.visible()
+            .filter(store=store, ai_analyzed_at__isnull=False)
+            .values_list('ai_keywords', 'ai_sentiment')
+        )
+
+        keyword_counter: Counter[str] = Counter()
+        sentiment_counter: Counter[str] = Counter()
+        for keywords, sentiment in rows:
+            if isinstance(keywords, list):
+                keyword_counter.update(str(k) for k in keywords if k)
+            if sentiment:
+                sentiment_counter[sentiment] += 1
+
+        top_keywords = [
+            {'tag': tag, 'count': count}
+            for tag, count in keyword_counter.most_common(VIBE_TOP_KEYWORDS)
+        ]
+
+        total = sum(sentiment_counter.values())
+        if total > 0:
+            ratio = {
+                label: round(sentiment_counter.get(label, 0) / total, 4)
+                for label in ('positive', 'neutral', 'negative')
+            }
+        else:
+            ratio = {'positive': 0.0, 'neutral': 0.0, 'negative': 0.0}
+
+        return Response({
+            'keywords': top_keywords,
+            'sentiment_ratio': ratio,
+        })

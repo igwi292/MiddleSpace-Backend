@@ -15,7 +15,7 @@ from records.views import (
     PublicMemoryReportCreateView,
     PublicUploadCreateView,
 )
-from stores.views import PublicPlaceDetail
+from stores.views import PublicAnchorListView, PublicPlaceDetail, PublicVibeView
 
 urlpatterns = [
     # GET /api/v1/public/places/{slug}
@@ -25,6 +25,18 @@ urlpatterns = [
         'places/<slug:slug>/memories',
         PublicMemoryListView.as_view(),
         name='public-memory-list',
+    ),
+    # GET /api/v1/public/places/{slug}/anchors/
+    path(
+        'places/<slug:slug>/anchors/',
+        PublicAnchorListView.as_view(),
+        name='public-anchor-list',
+    ),
+    # GET /api/v1/public/places/{slug}/vibe/
+    path(
+        'places/<slug:slug>/vibe/',
+        PublicVibeView.as_view(),
+        name='public-vibe',
     ),
     # POST /api/v1/public/memories/{uuid}/reports
     path(

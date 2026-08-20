@@ -201,6 +201,60 @@ class StoreQRCodeScan(TimeStampedModel):
         return f'scan#{self.pk} for qr#{self.qr_id}'
 
 
+class StoreAnchor(TimeStampedModel):
+    """
+    점주가 매장의 AR 공간에 직접 배치하는 콘텐츠 앵커.
+    좌표계는 Record.anchor_x/y/z와 동일 — Store의 MindAR 마커 origin 기준 상대 미터.
+    방명록과 같은 좌표 공간에 공존해서 렌더링된다.
+    """
+
+    class AnchorType(models.TextChoices):
+        MENU = 'menu', '메뉴판'
+        COUPON = 'coupon', '쿠폰'
+        NOTICE = 'notice', '공지'
+        NPC = 'npc', 'NPC'
+        CUSTOM = 'custom', '커스텀'
+
+    uuid = models.UUIDField(
+        primary_key=True, default=uuid.uuid4, editable=False,
+    )
+    store = models.ForeignKey(
+        Store,
+        on_delete=models.CASCADE,
+        related_name='anchors',
+        verbose_name='매장',
+    )
+    anchor_type = models.CharField(
+        max_length=20, choices=AnchorType.choices, verbose_name='앵커 유형',
+    )
+    title = models.CharField(max_length=100, verbose_name='제목')
+    body = models.TextField(blank=True, verbose_name='본문')
+    image = models.ImageField(
+        upload_to='stores/anchors/%Y/%m/',
+        blank=True, null=True, verbose_name='이미지',
+    )
+
+    anchor_x = models.FloatField(verbose_name='anchor X(m)')
+    anchor_y = models.FloatField(verbose_name='anchor Y(m)')
+    anchor_z = models.FloatField(verbose_name='anchor Z(m)')
+    rotation_y = models.FloatField(default=0, verbose_name='Y축 회전(rad)')
+    scale = models.FloatField(default=1.0, verbose_name='스케일')
+
+    sort_order = models.IntegerField(default=0, verbose_name='정렬 순서')
+    is_active = models.BooleanField(default=True, verbose_name='활성')
+
+    class Meta:
+        verbose_name = '매장 앵커'
+        verbose_name_plural = '매장 앵커'
+        ordering = ['sort_order', '-created_at']
+        indexes = [
+            models.Index(fields=['store', 'is_active'], name='idx_anchor_store_active'),
+        ]
+
+    def __str__(self):
+        return f'{self.store.name} - {self.get_anchor_type_display()} - {self.title}'
+
+
 class DisplaySpace(TimeStampedModel):
     """
     전시 공간 모델.

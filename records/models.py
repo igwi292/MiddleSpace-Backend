@@ -112,6 +112,16 @@ class Record(TimeStampedModel):
     # === 스타일 (프론트 커스텀 렌더링 데이터) ===
     style_data = models.JSONField(default=dict, blank=True, verbose_name='스타일 데이터')
 
+    # === AI 분석 결과 (외부 AI 서버가 PATCH로 채움) ===
+    ai_keywords = models.JSONField(null=True, blank=True, verbose_name='AI 키워드')
+    ai_sentiment = models.CharField(
+        max_length=16, null=True, blank=True, verbose_name='AI 감정',
+    )
+    ai_summary = models.TextField(blank=True, verbose_name='AI 요약')
+    ai_analyzed_at = models.DateTimeField(
+        null=True, blank=True, verbose_name='AI 분석 시각',
+    )
+
     # 기본 매니저: 소프트 삭제 제외
     objects = RecordManager()
     # 삭제 포함 전체 조회용 매니저

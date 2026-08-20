@@ -613,6 +613,7 @@ class EmailVerificationConfirmView(APIView):
     """
     POST /api/v1/owner/auth/verify-email/confirm/
     토큰을 검증해 email_verified=True 로 표시한다.
+    + 성공 시 access 토큰 반환 및 refresh 토큰 쿠키 설정 (자동 로그인)
     """
     permission_classes = [permissions.AllowAny]
     throttle_classes = [EmailVerificationThrottle]
@@ -647,7 +648,29 @@ class EmailVerificationConfirmView(APIView):
         token_obj.save(update_fields=['used_at'])
 
         _log_event(request, AuthEvent.EventType.EMAIL_VERIFIED, user=user)
-        return Response({'detail': '이메일 인증이 완료되었습니다.'})
+
+        # ==========================================
+        # 추가된 자동 로그인 로직
+        # ==========================================
+        
+        # 1. 인증된 유저를 바탕으로 JWT 토큰 발급
+        refresh_obj = RefreshToken.for_user(user)
+        raw_refresh = str(refresh_obj)
+        access_token = str(refresh_obj.access_token)
+
+        # 2. DB에 로그인 세션 기록 (파일 내 OwnerLoginView의 헬퍼 함수 재사용)
+        OwnerLoginView._create_session(raw_refresh)
+
+        # 3. 응답 바디(Body)에 메시지와 Access Token 담기
+        response = Response({
+            'detail': '이메일 인증이 완료되었습니다.',
+            'access': access_token
+        })
+
+        # 4. 쿠키(Cookie)에 Refresh Token 설정 (파일 내 헬퍼 함수 재사용)
+        _set_refresh_cookie(response, raw_refresh)
+
+        return response
 
 
 # ─── 레거시 경로 deprecation ──────────────────────────────────────────────────

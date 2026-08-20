@@ -21,6 +21,7 @@ from accounts.views import (
     RegisterView,
 )
 from records.owner_views import (
+    OwnerMemoryAnalysisView,
     OwnerMemoryApproveView,
     OwnerMemoryDeleteView,
     OwnerMemoryHideView,
@@ -31,8 +32,11 @@ from records.owner_views import (
     OwnerStoreMemoryListView,
 )
 from stores.owner_views import (
+    OwnerAnchorDetailView,
     OwnerDashboardView,
+    OwnerStoreAnchorListCreateView,
     OwnerStoreListCreateView,
+    OwnerStoreQRView,
     OwnerStoreRetrieveUpdateView,
 )
 
@@ -71,8 +75,35 @@ urlpatterns = [
         name='owner-store-memory-list',
     ),
 
+    # 매장별 앵커 목록 + 생성
+    path(
+        'stores/<str:slug>/anchors/',
+        OwnerStoreAnchorListCreateView.as_view(),
+        name='owner-store-anchor-list',
+    ),
+    # 앵커 상세/수정/삭제
+    path(
+        'anchors/<uuid:uuid>/',
+        OwnerAnchorDetailView.as_view(),
+        name='owner-anchor-detail',
+    ),
+
+    # 매장 QR 조회
+    path(
+        'stores/<str:slug>/qr/',
+        OwnerStoreQRView.as_view(),
+        name='owner-store-qr',
+    ),
+
     # 전 매장 통합 메모 목록
     path('memories/', OwnerMemoryListView.as_view(), name='owner-memory-list'),
+
+    # AI 분석 결과 수신
+    path(
+        'memories/<uuid:uuid>/analysis/',
+        OwnerMemoryAnalysisView.as_view(),
+        name='owner-memory-analysis',
+    ),
 
     # 메모 액션 - 마찬가지로 끝에 /
     path(

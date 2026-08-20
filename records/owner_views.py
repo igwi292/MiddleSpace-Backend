@@ -22,7 +22,12 @@ from rest_framework.views import APIView
 
 from accounts.permissions import IsOwner
 from records.models import Record, RecordReport
-from records.serializers import OwnerMemorySerializer, OwnerReportSerializer, OwnerReportStatusUpdateSerializer
+from records.serializers import (
+    MemoryAnalysisUpdateSerializer,
+    OwnerMemorySerializer,
+    OwnerReportSerializer,
+    OwnerReportStatusUpdateSerializer,
+)
 from stores.models import Store
 
 
@@ -199,6 +204,43 @@ class OwnerReportListView(APIView):
             qs = qs.filter(status=status_param.lower())
         serializer = OwnerReportSerializer(qs, many=True)
         return Response({'items': serializer.data})
+
+
+class OwnerMemoryAnalysisView(APIView):
+    """
+    PATCH /api/v1/owner/memories/{uuid}/analysis/
+    외부 AI 서버가 분석 결과를 밀어넣는 엔드포인트.
+    현재는 owner 스코프로 보호됨(기존 owner memories 라우트 패턴 준수).
+    서비스 계정 인증이 필요해지면 permission_classes만 교체.
+    """
+
+    permission_classes = [permissions.IsAuthenticated, IsOwner]
+
+    def patch(self, request, uuid):
+        memory = get_object_or_404(
+            Record.objects.filter(store__owner=request.user),
+            uuid=uuid,
+        )
+        serializer = MemoryAnalysisUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        update_fields = ['ai_analyzed_at', 'updated_at']
+        for field in ('ai_keywords', 'ai_sentiment', 'ai_summary'):
+            if field in data:
+                setattr(memory, field, data[field])
+                update_fields.append(field)
+        memory.ai_analyzed_at = timezone.now()
+        memory.save(update_fields=update_fields)
+
+        memory = (
+            Record.objects.select_related('store')
+            .prefetch_related('images')
+            .get(pk=memory.pk)
+        )
+        return Response(
+            OwnerMemorySerializer(memory, context={'request': request}).data,
+        )
 
 
 class OwnerReportStatusUpdateView(APIView):

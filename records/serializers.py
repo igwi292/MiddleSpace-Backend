@@ -72,6 +72,8 @@ class PublicMemorySerializer(serializers.ModelSerializer):
             'status',
             'sticker_type',
             'images',
+            'ai_keywords',
+            'ai_sentiment',
             'created_at',
         ]
 
@@ -287,3 +289,34 @@ class OwnerReportStatusUpdateSerializer(serializers.Serializer):
         RecordReport.ReportStatus.DISMISSED,
     ]
     status = serializers.ChoiceField(choices=ALLOWED)
+
+
+# ─────────────────────────────────────────────────
+# AI 분석 결과 수신
+# ─────────────────────────────────────────────────
+
+
+class MemoryAnalysisUpdateSerializer(serializers.Serializer):
+    """
+    외부 AI 서버가 PATCH로 분석 결과를 밀어넣을 때 사용.
+    3개 필드 모두 optional — 부분 갱신 허용. 저장 시점에 ai_analyzed_at 자동 갱신.
+    """
+    ai_keywords = serializers.ListField(
+        child=serializers.CharField(max_length=50),
+        required=False,
+        allow_empty=True,
+    )
+    ai_sentiment = serializers.ChoiceField(
+        choices=['positive', 'neutral', 'negative'],
+        required=False,
+    )
+    ai_summary = serializers.CharField(
+        max_length=1000, required=False, allow_blank=True,
+    )
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError(
+                'ai_keywords / ai_sentiment / ai_summary 중 최소 하나는 필요합니다.',
+            )
+        return attrs

@@ -1,0 +1,23 @@
+[33mcommit 7dab2692b5318caf2cd934ac941de2290f5b79b7[m
+Author: Hwang <dudcjf2345@gmail.com>
+Date:   Mon Aug 17 17:28:21 2026 +0900
+
+    feat: add native AR marker coordinate APIs
+
+ .gitignore                                         |   1 [32m+[m
+ backend/api_owner_urls.py                          |  12 [32m+++[m
+ backend/settings/dev.py                            |   5 [32m+[m[31m-[m
+ records/admin.py                                   |   7 [32m+[m[31m-[m
+ ...cord_coordinate_frame_record_marker_and_more.py |  31 [32m++++++[m
+ records/models.py                                  |  22 [32m++++[m
+ records/serializers.py                             |  56 [32m+++++++++[m[31m-[m
+ records/tests.py                                   |  67 [32m+++++++++++[m[31m-[m
+ records/views.py                                   |   9 [32m+[m[31m-[m
+ stores/admin.py                                    |  20 [32m+++[m[31m-[m
+ stores/migrations/0006_storemarker.py              |  56 [32m++++++++++[m
+ stores/models.py                                   |  47 [32m+++++++++[m
+ stores/owner_views.py                              |  58 [32m++++++++++[m[31m-[m
+ stores/qr.py                                       |   2 [32m+[m[31m-[m
+ stores/serializers.py                              | 116 [32m++++++++++++++++++++[m[31m-[m
+ stores/tests.py                                    |  68 [32m+++++++++++[m[31m-[m
+ 16 files changed, 558 insertions(+), 19 deletions(-)

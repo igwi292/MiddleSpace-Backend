@@ -47,3 +47,7 @@ SESSION_COOKIE_SECURE = False
 CSRF_COOKIE_SECURE = False
 # SSL 리디렉션 없음
 SECURE_SSL_REDIRECT = False
+
+# ─── ngrok 프록시 뒤에서 https 인식 ──────────────────────────────────────────
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+CSRF_TRUSTED_ORIGINS = ['https://*.ngrok-free.dev', 'https://*.ngrok.app']
