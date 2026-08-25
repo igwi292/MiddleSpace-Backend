@@ -7,11 +7,15 @@ stores.management.commands.seed_demo
 사용:
     python manage.py seed_demo            # 없으면 만들고 있으면 값 동기화
     python manage.py seed_demo --reset    # 기존 데모 매장을 지우고 새로 만든다
+    python manage.py seed_demo --marker path/to/marker.png --marker-width 0.2
+        # 위 매장에 AR 마커 이미지와 실측 가로(m)를 채운다.
 """
 
+import os
 from collections import Counter
 
-from django.core.management.base import BaseCommand
+from django.core.files import File
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
@@ -102,6 +106,19 @@ class Command(BaseCommand):
             action='store_true',
             help='기존 데모 매장을 지우고 새로 만든다.',
         )
+        parser.add_argument(
+            '--marker',
+            dest='marker',
+            default=None,
+            help='AR 마커 이미지 파일 경로. 지정 시 매장의 marker_image 에 첨부한다.',
+        )
+        parser.add_argument(
+            '--marker-width',
+            dest='marker_width',
+            type=float,
+            default=None,
+            help='AR 마커 실측 가로(m). 지정 시 매장의 marker_real_size_m 에 저장한다.',
+        )
 
     @transaction.atomic
     def handle(self, *args, **options):
@@ -116,6 +133,7 @@ class Command(BaseCommand):
         store = self._ensure_store(owner)
         self._ensure_anchors(store)
         self._ensure_records(store)
+        self._attach_marker(store, options.get('marker'), options.get('marker_width'))
 
         anchor_count = store.anchors.count()
         record_count = Record.objects.filter(store=store).count()
@@ -201,6 +219,34 @@ class Command(BaseCommand):
                 ai_summary=seed['content'],
                 ai_analyzed_at=now,
             )
+
+    def _attach_marker(
+        self,
+        store: Store,
+        marker_path: str | None,
+        marker_width: float | None,
+    ) -> None:
+        # 옵션이 하나도 안 들어오면 기존 동작 유지 — 아무 것도 하지 않는다.
+        if marker_path is None and marker_width is None:
+            return
+
+        dirty = False
+        if marker_path is not None:
+            if not os.path.isfile(marker_path):
+                raise CommandError(f'--marker 경로에 파일이 없다: {marker_path}')
+            filename = os.path.basename(marker_path)
+            with open(marker_path, 'rb') as fh:
+                store.marker_image.save(filename, File(fh), save=False)
+            dirty = True
+            self.stdout.write(f'[marker] 이미지 첨부: {store.marker_image.name}')
+
+        if marker_width is not None:
+            store.marker_real_size_m = marker_width
+            dirty = True
+            self.stdout.write(f'[marker] 실측 가로(m): {marker_width}')
+
+        if dirty:
+            store.save()
 
     def _print_summary(self, store: Store, anchor_count: int, record_count: int) -> None:
         self.stdout.write('')

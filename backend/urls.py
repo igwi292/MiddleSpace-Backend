@@ -14,10 +14,12 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+import re
+
 from django.conf import settings
-from django.conf.urls.static import static
 from django.contrib import admin
-from django.urls import include, path
+from django.urls import include, path, re_path
+from django.views.static import serve as static_serve
 
 from stores.views import StoreQRCodeRedirectView
 
@@ -32,6 +34,16 @@ urlpatterns = [
     path('api/records/', include('records.urls')),
 ]
 
-# DEBUG 모드에서는 업로드된 미디어 파일을 Django가 직접 서빙 (프로덕션은 nginx/CDN)
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+# 업로드된 미디어 파일 서빙.
+# Azure App Service + gunicorn 구성에서 nginx/CDN 이 앞단에 없으므로
+# Django 가 직접 서빙한다. WhiteNoise 는 startup 시점에 파일 목록을 스캔하기 때문에
+# 런타임에 업로드되는 미디어에는 적합하지 않아 django.views.static.serve 를 사용한다.
+# DEBUG=True/False 무관하게 동작한다 (개발/프로덕션 동일 경로).
+_media_prefix = re.escape(settings.MEDIA_URL.lstrip('/'))
+urlpatterns += [
+    re_path(
+        rf'^{_media_prefix}(?P<path>.*)$',
+        static_serve,
+        {'document_root': settings.MEDIA_ROOT},
+    ),
+]

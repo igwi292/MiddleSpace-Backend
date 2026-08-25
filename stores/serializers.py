@@ -142,15 +142,20 @@ class PublicPlaceSerializer(serializers.ModelSerializer):
         fields = ['place_id', 'slug', 'name', 'status', 'center', 'bbox', 'grid', 'marker']
 
     def get_marker(self, obj: Store):
-        # AR 마커 메타. .mind 타겟 파일이 있어야만 클라이언트에서 image-tracking 가능 → 둘 다 있을 때만 노출.
-        if not (obj.marker_targets and obj.marker_image):
+        # ARCore 클라이언트는 marker_image 만 있으면 image-tracking 가능.
+        # marker_targets(.mind)는 MindAR 잔재라 없어도 marker 객체를 반환한다.
+        if not obj.marker_image:
             return None
         request = self.context.get('request')
         img_url = obj.marker_image.url
-        tgt_url = obj.marker_targets.url
         if request is not None:
             img_url = request.build_absolute_uri(img_url)
-            tgt_url = request.build_absolute_uri(tgt_url)
+        if obj.marker_targets:
+            tgt_url = obj.marker_targets.url
+            if request is not None:
+                tgt_url = request.build_absolute_uri(tgt_url)
+        else:
+            tgt_url = ''
         return {
             'image_url': img_url,
             'targets_url': tgt_url,
