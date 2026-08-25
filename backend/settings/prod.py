@@ -7,13 +7,20 @@ backend.settings.prod
 직접 지정: DJANGO_SETTINGS_MODULE=backend.settings.prod
 
 필수 환경변수 (미설정 시 ImproperlyConfigured 예외 발생):
-  SECRET_KEY, ALLOWED_HOSTS, CORS_ALLOWED_ORIGINS, CSRF_TRUSTED_ORIGINS
+  SECRET_KEY
   EMAIL_HOST, EMAIL_HOST_USER, EMAIL_HOST_PASSWORD
 
 권장 환경변수 (기본값 있음):
-  REDIS_URL (기본: redis://127.0.0.1:6379/1)
+  ALLOWED_HOSTS (기본: .azurewebsites.net)
+  CSRF_TRUSTED_ORIGINS (기본: https://*.azurewebsites.net)
+  CORS_ALLOWED_ORIGINS (기본: 빈 리스트 — 프론트 도메인 지정 필요)
+  DB_PATH (기본: /home/data/db.sqlite3)
+  MEDIA_ROOT (기본: /home/data/media)
+  REDIS_URL (미설정 시 LocMemCache 사용 — 워커 간 throttle 미공유)
   EMAIL_HOST_PORT (기본: 587)
 """
+
+import os
 
 from .base import *  # noqa: F401, F403
 
@@ -21,17 +28,48 @@ from .base import *  # noqa: F401, F403
 
 DEBUG = False
 
-# 운영에서는 ALLOWED_HOSTS 를 반드시 명시해야 한다 (기본값 없음)
-ALLOWED_HOSTS = env.list('ALLOWED_HOSTS')
+# Azure App Service 기본 도메인을 fallback 으로 허용해 배포 직후 접근 불가를 방지한다.
+# 커스텀 도메인은 ALLOWED_HOSTS 환경변수로 덮어쓴다.
+ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['.azurewebsites.net'])
 
 # ─── CORS / CSRF ──────────────────────────────────────────────────────────────
 
 # 운영에서 ngrok 와일드카드를 절대 허용하지 않는다
-CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS')
+CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS', default=[])
 CORS_ALLOWED_ORIGIN_REGEXES = []  # 운영 환경에서 regex 화이트리스트 비활성화
 
-# CSRF 검증 대상 도메인 (POST 요청 출처)
-CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS')
+# CSRF 검증 대상 도메인 (POST 요청 출처). Azure 기본 도메인은 항상 신뢰한다.
+CSRF_TRUSTED_ORIGINS = env.list(
+    'CSRF_TRUSTED_ORIGINS',
+    default=['https://*.azurewebsites.net'],
+)
+
+# ─── WhiteNoise (정적 파일 서빙) ─────────────────────────────────────────────
+#
+# SecurityMiddleware 바로 다음에 배치해야 collectstatic 결과물을 gunicorn 이
+# 직접 서빙할 수 있다.
+
+_security_idx = MIDDLEWARE.index('django.middleware.security.SecurityMiddleware')
+MIDDLEWARE = (
+    MIDDLEWARE[: _security_idx + 1]
+    + ['whitenoise.middleware.WhiteNoiseMiddleware']
+    + MIDDLEWARE[_security_idx + 1 :]
+)
+
+# ─── 영구 저장소 (Azure App Service: /home 만 재시작 후 유지) ────────────────
+
+_PERSIST_ROOT = '/home/data'
+DB_PATH = env('DB_PATH', default=f'{_PERSIST_ROOT}/db.sqlite3')
+MEDIA_ROOT = env('MEDIA_ROOT', default=f'{_PERSIST_ROOT}/media')
+
+os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+os.makedirs(MEDIA_ROOT, exist_ok=True)
+
+# base.py 의 DATABASE_URL 기본값 대신 DB_PATH 를 사용한다.
+# DATABASE_URL 을 명시하면 그 값이 우선한다.
+DATABASES = {
+    'default': env.db('DATABASE_URL', default=f'sqlite:///{DB_PATH}'),
+}
 
 # ─── HTTPS / SSL ──────────────────────────────────────────────────────────────
 
@@ -80,17 +118,28 @@ CSRF_COOKIE_SAMESITE = 'Lax'
 #     ),
 # }
 
-# ─── 캐시 (Redis — throttle 멀티 워커 공유) ──────────────────────────────────
+# ─── 캐시 (DRF throttle 백엔드) ──────────────────────────────────────────────
 #
-# 운영에서는 Redis 를 사용해 여러 워커/서버 간 throttle 상태를 공유해야 한다.
-# redis>=5.0.0 패키지가 requirements.txt 에 포함돼 있어야 한다.
+# REDIS_URL 이 명시적으로 설정된 경우에만 Redis 캐시를 사용한다.
+# 미설정 시에는 LocMemCache 로 fallback — 프로세스 단위 저장이라 워커/인스턴스
+# 간 throttle 상태가 공유되지 않지만, Redis 미가용 환경에서 500 을 방지한다.
+# Azure Cache for Redis 를 붙이면 REDIS_URL 을 지정해 자동 전환된다.
 
-CACHES = {
-    'default': {
-        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
-        'LOCATION': env('REDIS_URL', default='redis://127.0.0.1:6379/1'),
+_REDIS_URL = env('REDIS_URL', default='')
+if _REDIS_URL:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+            'LOCATION': _REDIS_URL,
+        }
     }
-}
+else:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'bokbuk-prod',
+        }
+    }
 
 # ─── 이메일 (SMTP) ────────────────────────────────────────────────────────────
 

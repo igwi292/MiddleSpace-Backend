@@ -12,4 +12,7 @@ PyJWT==2.9.0
 django-storages[s3]==1.14.4
 boto3==1.43.0
 # Production: Redis cache backend (멀티 워커 throttle 공유용)
-redis>=5.0.0
+redis==8.1.0
+# Azure App Service: WSGI 서버 + 정적 파일 서빙
+gunicorn==23.0.0
+whitenoise==6.9.0
