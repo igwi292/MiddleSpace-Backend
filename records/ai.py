@@ -1,13 +1,13 @@
 """
 records.ai
-??????????
-諛⑸챸濡?Record)??Gemini 濡?遺꾩꽍??ai_keywords / ai_sentiment / ai_summary 瑜?梨꾩슦???좏떥.
+──────────
+방명록(Record)을 Gemini 로 분석해 ai_keywords / ai_sentiment / ai_summary 를 채우는 유틸.
 
-- ?몃? ?쇱씠釉뚮윭由??놁씠 urllib 留??ъ슜?쒕떎 (requirements.txt 蹂寃?湲덉?).
-- GEMINI_API_KEY 媛 ?놁쑝硫?議곗슜???ㅽ궢?쒕떎 (濡쒖뺄 媛쒕컻?먮? 留됱? ?딄린 ?꾪븿).
-- ?대뼡 ?덉쇅??諛⑸챸濡?????먮쫫??諛⑺빐?섎㈃ ???쒕떎 ???쇳궎怨?濡쒓퉭留??쒕떎.
-- ?꾨＼?꾪듃/?꾨낫 ?쒓렇??seed/analyze_memories_reference.py ??寃껋쓣 洹몃?濡???꼈??
-  ?쒓렇 ?댄쐶瑜??꾨낫 紐⑸줉?쇰줈 ?섎졃?쒗궎??寃??듭떖?대씪 ?꾩쓽濡?諛붽씀吏 ?딅뒗??
+- 외부 라이브러리 없이 urllib 만 사용한다 (requirements.txt 변경 금지).
+- GEMINI_API_KEY 가 없으면 조용히 스킵한다 (로컬 개발자를 막지 않기 위함).
+- 어떤 예외도 방명록 저장 흐름을 방해하면 안 된다 — 삼키고 로깅만 한다.
+- 프롬프트/후보 태그는 seed/analyze_memories_reference.py 의 것을 그대로 옮겼다.
+  태그 어휘를 후보 목록으로 수렴시키는 게 핵심이라 임의로 바꾸지 않는다.
 """
 
 from __future__ import annotations
@@ -32,40 +32,41 @@ GEMINI_URL = (
 )
 
 
-# ?쒓렇 ?댄쐶瑜??섎졃?쒗궎湲??꾪븳 ?꾨낫 紐⑸줉.
-# ?닿쾶 ?놁쑝硫?"議곗슜?쒕???/ 議곗슜??/ 李⑤텇?쒕텇?꾧린"濡??⑹뼱??吏묎퀎媛 臾댁쓽誘명빐吏꾨떎.
+# 태그 어휘를 수렴시키기 위한 후보 목록.
+# 이게 없으면 "조용한대화 / 조용함 / 차분한분위기"로 흩어져 집계가 무의미해진다.
 CANDIDATE_TAGS = [
-    "議곗슜?쒕???, "?묒뾽?섍린醫뗭?", "而ㅽ뵾留쏆쭛", "?붿??몃쭧吏?, "?ъ쭊紐낆냼",
-    "?꾨뒔??, "梨꾧킅醫뗭?", "移쒖젅?쒖쓳?", "媛?깅퉬", "?쇱옄?ㅺ린醫뗭?",
-    "??뷀븯湲곗쥕?", "?명뀒由ъ뼱?덉겏", "?뚯븙醫뗭?", "?볦?醫뚯꽍", "肄섏꽱?몃쭖??,
+    "조용한대화", "작업하기좋은", "커피맛집", "디저트맛집", "사진명소",
+    "아늑한", "채광좋은", "친절한응대", "가성비", "혼자오기좋은",
+    "대화하기좋은", "인테리어예쁨", "음악좋은", "넓은좌석", "콘센트많음",
 ]
 
-PROMPT = """?덈뒗 移댄럹 諛⑸Ц ?꾧린瑜?遺꾩꽍?섎뒗 ?꾧뎄??
+PROMPT = """너는 카페 방문 후기를 분석하는 도구다.
 
-?꾨옒 ?꾧린瑜??쎄퀬 JSON?쇰줈留??듯븯?? ?ㅻ챸?대굹 肄붾뱶釉붾줉 ?놁씠 JSON 媛앹껜留?異쒕젰?쒕떎.
+아래 후기를 읽고 JSON으로만 답하라. 설명이나 코드블록 없이 JSON 객체만 출력한다.
 
 {{
   "ai_keywords": ["...", "..."],
   "ai_sentiment": "positive" | "neutral" | "negative",
-  "ai_summary": "??臾몄옣 ?붿빟"
+  "ai_summary": "한 문장 요약"
 }}
 
-洹쒖튃:
-- ai_keywords ??2~4媛?
-- ?꾨옒 ?꾨낫 紐⑸줉?먯꽌 怨좊Ⅴ??寃껋쓣 理쒖슦?좎쑝濡??쒕떎.
-  ?꾨낫: {tags}
-- ?꾨낫???꾩???留욌뒗 寃껋씠 ?놁쓣 ?뚮쭔 ???쒓렇瑜?留뚮뱺??
-  ?덈줈 留뚮뱾 ?뚮룄 怨듬갚쨌?댁떆?쒓렇 ?놁씠 遺숈뿬??紐낆궗援щ줈 ?쒕떎. (?? 諛섎젮?숇Ъ?숇컲)
-- ?꾧린??吏곸젒 ?곗씠吏 ?딆? ?쒗쁽?대씪???섎?媛 媛숈쑝硫??꾨낫 ?쒓렇濡???릿??
-  ?? "?щ엺???곸뼱?????쒓컙 ?됱븘?덉뿀?? -> 議곗슜?쒕???- ai_summary ??40???대궡 ?쒓뎅????臾몄옣.
+규칙:
+- ai_keywords 는 2~4개.
+- 아래 후보 목록에서 고르는 것을 최우선으로 한다.
+  후보: {tags}
+- 후보에 도저히 맞는 것이 없을 때만 새 태그를 만든다.
+  새로 만들 때도 공백·해시태그 없이 붙여쓴 명사구로 한다. (예: 반려동물동반)
+- 후기에 직접 쓰이지 않은 표현이라도 의미가 같으면 후보 태그로 옮긴다.
+  예) "사람이 적어서 두 시간 앉아있었다" -> 조용한대화
+- ai_summary 는 40자 이내 한국어 한 문장.
 
-?꾧린:
+후기:
 {content}
 """
 
 
 def _call_gemini(content: str, api_key: str, timeout: float = 30.0) -> dict | None:
-    """Gemini ?몄텧 ???뚯떛??dict 諛섑솚. ?ㅽ뙣 ??None."""
+    """Gemini 호출 → 파싱된 dict 반환. 실패 시 None."""
     prompt = PROMPT.format(tags=", ".join(CANDIDATE_TAGS), content=content)
     body = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
@@ -88,7 +89,7 @@ def _call_gemini(content: str, api_key: str, timeout: float = 30.0) -> dict | No
     try:
         text = payload["candidates"][0]["content"]["parts"][0]["text"]
     except (KeyError, IndexError, TypeError):
-        logger.warning("Gemini ?묐떟 ?뺥깭媛 ?덉긽怨??ㅻ쫫: %s", raw[:400])
+        logger.warning("Gemini 응답 형태가 예상과 다름: %s", raw[:400])
         return None
 
     parsed = json.loads(text)
@@ -108,11 +109,11 @@ def _call_gemini(content: str, api_key: str, timeout: float = 30.0) -> dict | No
 
 def analyze_record(record) -> bool:
     """
-    Record ?섎굹瑜?Gemini 濡?遺꾩꽍?섍퀬 ??ν븳??
+    Record 하나를 Gemini 로 분석하고 저장한다.
 
-    - ?ㅺ? ?놁쑝硫?議곗슜??False.
-    - content 媛 鍮꾩뼱 ?덉쑝硫?False.
-    - ?깃났 ??True, ?ㅽ뙣?대룄 ?덉쇅瑜??섏?吏 ?딅뒗??(?몄텧遺??fire-and-forget).
+    - 키가 없으면 조용히 False.
+    - content 가 비어 있으면 False.
+    - 성공 시 True, 실패해도 예외를 던지지 않는다 (호출부는 fire-and-forget).
     """
     api_key = os.environ.get("GEMINI_API_KEY", "")
     if not api_key:
@@ -133,7 +134,7 @@ def analyze_record(record) -> bool:
         logger.warning("Gemini HTTP %s for record %s: %s", e.code, record.pk, detail)
         return False
     except Exception:
-        logger.exception("Gemini ?몄텧 ?ㅽ뙣 (record=%s)", record.pk)
+        logger.exception("Gemini 호출 실패 (record=%s)", record.pk)
         return False
 
     if not result:
@@ -151,7 +152,7 @@ def analyze_record(record) -> bool:
             "ai_analyzed_at",
         ])
     except Exception:
-        logger.exception("AI 遺꾩꽍 寃곌낵 ????ㅽ뙣 (record=%s)", record.pk)
+        logger.exception("AI 분석 결과 저장 실패 (record=%s)", record.pk)
         return False
 
     return True
@@ -159,8 +160,8 @@ def analyze_record(record) -> bool:
 
 def analyze_record_async(record_id: int) -> None:
     """
-    諛깃렇?쇱슫???ㅻ젅?쒖뿉??遺꾩꽍???ㅽ뻾?쒕떎.
-    ?묐떟 ??fire-and-forget ?섍린 ?꾪븳 ?ы띁.
+    백그라운드 스레드에서 분석을 실행한다.
+    응답 뒤 fire-and-forget 하기 위한 헬퍼.
     """
     from records.models import Record
 
