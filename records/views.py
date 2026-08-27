@@ -19,6 +19,7 @@ from rest_framework.views import APIView
 
 from accounts.permissions import IsOwner, IsRecordStoreOwner
 from common.grid import cells_within_radius, parse_cells_param
+from records.ai import analyze_record_async
 from records.models import Record, RecordImage, RecordReport
 from records.serializers import (
     PublicMemoryCreateSerializer,
@@ -170,6 +171,11 @@ class PublicMemoryListView(APIView):
         response_serializer = PublicMemorySerializer(
             record, context={'request': request},
         )
+
+        # 사용자를 LLM 응답만큼 기다리게 하지 말 것.
+        # 응답은 즉시 반환하고, 백그라운드 스레드에서 Gemini 분석을 돌린다.
+        analyze_record_async(record.pk)
+
         return Response(response_serializer.data, status=http_status.HTTP_201_CREATED)
 
 
