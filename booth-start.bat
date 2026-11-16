@@ -9,8 +9,11 @@ if not exist venv\Scripts\python.exe (
 echo === DB 확인 ===
 venv\Scripts\python.exe manage.py migrate --noinput
 echo.
-echo === 부스 모드 켜기 (마커 가로 0.2m = A4 출력본) ===
+echo === 카페 코드 bokbuk-cafe (기존 마커) ===
 venv\Scripts\python.exe manage.py booth_demo --marker-width 0.2
+echo.
+echo === 새 카페 코드 middlespace (새 마커 v2) ===
+venv\Scripts\python.exe manage.py booth_store --marker-width 0.2
 echo.
 echo === 이 노트북 IP ===
 ipconfig | findstr /i "IPv4"
