@@ -1,18 +1,55 @@
-# 복붙전권대사 - Backend
+# MiddleSpace — Backend
 
-> 복붙전권대사 프로젝트의 백엔드 API 서버
+> 공간과 경험을 잇는 AR 리뷰 플랫폼 **MiddleSpace**의 통합 API 서버
 
 ![Django](https://img.shields.io/badge/Django-092E20?style=flat-square&logo=django&logoColor=white)
 ![Django REST Framework](https://img.shields.io/badge/DRF-ff1709?style=flat-square&logo=django&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
-![MySQL](https://img.shields.io/badge/MySQL-4479A1?style=flat-square&logo=mysql&logoColor=white)
+![Azure](https://img.shields.io/badge/Azure_App_Service-0078D4?style=flat-square&logo=microsoftazure&logoColor=white)
+
+카페 같은 실제 공간의 이미지 마커를 기준점으로 삼아, 방문객이 원하는 위치에 AR 리뷰(방명록)를 남기고 읽는 플랫폼입니다.
+이 저장소는 방문객 앱과 점주 앱이 함께 쓰는 서버로, 매장 · 마커 좌표 · 리뷰 · 관리 상태를 관리하고 생성형 AI로 리뷰를 분석합니다.
+
+- **수상**: IEEE Seoul Section Student Paper Contest 2026 동상 (Bronze Prize) · 강원대 IT대학 졸업작품 경진대회 최우수상
+- **출품**: 2026 AI·가상융합(XR) 서비스 개발자 경진대회 — ㈜하이퍼클라우드 지정과제
+- **앱 저장소**: [MiddleSpace-UserApp](https://github.com/igwi292/MiddleSpace-UserApp) (점주 앱 + 방문객 AR 앱, Kotlin · ARCore)
+- **시연 영상**: https://youtube.com/shorts/avuPiAu2S2c
+
+## 주요 기능
+
+| 기능 | 내용 |
+|---|---|
+| 마커 기준 AR 좌표 | 서버는 마커 중심을 원점으로 한 제품 좌표 (x, y, z, 미터)만 저장하고, 클라이언트가 렌더링할 때 ARCore 좌표로 변환 → 서버가 AR 엔진에 묶이지 않음 |
+| 점주용 콘텐츠 배치 | 매장 평면도 위 AR 앵커(메뉴판 · 쿠폰 · 공지 · NPC) 생성 · 이동 · 삭제 API |
+| 리뷰 노출 관리 | 신고 접수 → 검토 → 승인 / 숨김 / 반려 상태 기계, 점주가 1차 노출 제어 |
+| 동적 QR 진입 | 매장별 QR 토큰 발급, 스캔 로그는 IP 원문 없이 salted HMAC 해시만 저장 |
+| AI 리뷰 분석 | 리뷰 저장 후 응답을 먼저 돌려주고 백그라운드에서 Gemini로 감성 · 키워드 추출, 원본과 분리된 필드에 저장 (`analyze_memories`로 일괄 재분석) |
+| 인증 | 이메일 인증 가입, JWT + HttpOnly 리프레시 쿠키, 토큰 로테이션 |
+
+## 팀 · 역할
+
+| 이름 | 역할 |
+|---|---|
+| 김태희 (팀장) | 프로젝트 총괄, 시스템 아키텍처, 통합 API 서버, 점주용 Android 앱, Azure 배포 |
+| 황영철 | ARCore 실시간 AR 렌더링 · 마커 좌표계 정합, 방문객용 Android 앱 |
+| 김준희 | LLM 프롬프트 설계, 리뷰 감성 분석 · 키워드 추출 파이프라인 |
+
+이 서버는 WE-Meet 수업 팀 프로젝트 「복붙전권대사」(QR 방문 기록 서비스)의 백엔드에서 출발해 MiddleSpace로 확장했습니다.
 
 ## 기술 스택
 
-- **Framework**: Django 5.2 + Django REST Framework
-- **Database**: MySQL 8.0 (Docker) / SQLite (폴백)
-- **CORS**: django-cors-headers
-- **Image**: Pillow
+- **Framework**: Django 5.2 + Django REST Framework, SimpleJWT
+- **Database**: SQLite (Azure App Service 영구 스토리지) / MySQL 8.0 (로컬 Docker, 선택)
+- **AI**: Google Gemini (환경변수 `GEMINI_API_KEY`, 없으면 분석을 건너뜀)
+- **배포**: Azure App Service (gunicorn + WhiteNoise)
+
+## 시연 데이터
+
+```bash
+python manage.py seed_demo      # 데모 매장 1개 + AR 앵커 4개 + 승인된 리뷰 5개(AI 분석 포함)
+python manage.py booth_demo     # 부스 시연 모드: 콘텐츠를 마커 주변 40cm 안으로 모으고 승인 없이 바로 표시
+python manage.py booth_demo --restore   # 원래 카페 배치로 되돌리기
+```
 
 ## 빠른 시작
 
@@ -127,14 +164,14 @@ Store (1) ──── (N) DisplaySpace
          Record
 ```
 
-## 관련 레포지토리
+## 관련 저장소
 
-- [Frontend](https://github.com/karl21-02/bokbukjeongundaesa-frontend) - 사용자용 앱 (Flutter Web)
-- [Mobile](https://github.com/karl21-02/bokbukjeongundaesa-mobile) - 관리자용 앱 (Flutter)
+- [MiddleSpace-UserApp](https://github.com/igwi292/MiddleSpace-UserApp) — 점주 앱 + 방문객 AR 앱 (Kotlin · Jetpack Compose · ARCore)
+- API 명세: [`API_CONTRACT.md`](API_CONTRACT.md)
 
 ---
 
-## WebXR / AR 마커 메모 — 현재 구현 상황
+## 개발 기록: WebXR / AR 마커 메모
 
 매장 내부에 부착된 이미지 마커를 origin으로 잡고, 그 origin 기준 미터 좌표로 메모를
 공간에 박는 흐름이 백엔드에 구현되어 있다. 손님 측은 익명, 사장님은 JWT.
